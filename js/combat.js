@@ -589,7 +589,7 @@ export const combatMethods = {
     _v2.set(tx - m.pos.x, ty - m.pos.y, tz - m.pos.z);
     const dist = _v2.length();
     const TP = this.lidarParams(true);
-    if (dist < 0.6 || dist > TP.lockRange) return;
+    if (dist < 0.6 || dist > Math.min(TP.lockRange, TP.thermal - 1)) return;   // auto-acquire only inside the thermal sensor's reach minus 1 m
     _v2.multiplyScalar(1 / dist);
     const dot = _v1.dot(_v2);
     // Strictly enforce 15-degree half-angle cone from rocket nose

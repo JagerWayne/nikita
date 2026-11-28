@@ -131,27 +131,25 @@ export class Autopilot {
     const burnCruise = burn > 0 ? burn / shape * 1.0 : 0;                 // same model at v = cruise, flying straight
     const rangeSec = burn > 0 ? m.fuel / burn : Infinity;
     // contacts: only what wears the [ ] brackets
-    // turrets and patrols are also acquired the instant they are in clear, direct line of sight inside lock range (not only in thermal range)
+    // contacts: only what thermal shows, and only inside the thermal sensor's reach minus 1 m (nothing is auto-targeted beyond it)
     const C = this._contacts; C.length = 0;
-    const lr = g.lidarParams(true).lockRange;
-    for (let _i1 = 0, _a1 = g.sentries; _i1 < _a1.length; _i1++) { const s = _a1[_i1]; s._apLos = s.active && !s.dying && !s.thermalVis && this._losIn(s.pos.x, s.pos.y + 1.2, s.pos.z, lr); if (s.active && !s.dying && (s.thermalVis || s._apLos)) this._addC('SENTRY', s, s.pos.x, s.pos.y + 1.2, s.pos.z, !!s.alerted);
+    const thR = g.lidarParams(true).thermal - 1;
+    for (let _i1 = 0, _a1 = g.sentries; _i1 < _a1.length; _i1++) { const s = _a1[_i1]; if (s.active && !s.dying && s.thermalVis && this._inR(s.pos.x, s.pos.y + 1.2, s.pos.z, thR)) this._addC('SENTRY', s, s.pos.x, s.pos.y + 1.2, s.pos.z, !!s.alerted);
     }
-    for (let _i2 = 0, _a2 = g.turrets; _i2 < _a2.length; _i2++) { const tu = _a2[_i2]; tu._apLos = tu.active && !tu.mesh.userData._tv && this._losIn(tu.pos.x, tu.pos.y, tu.pos.z, lr); if (tu.active && (tu.mesh.userData._tv || tu._apLos)) this._addC('CIWS', tu, tu.pos.x, tu.pos.y, tu.pos.z, true);
+    for (let _i2 = 0, _a2 = g.turrets; _i2 < _a2.length; _i2++) { const tu = _a2[_i2]; if (tu.active && tu.mesh.userData._tv && this._inR(tu.pos.x, tu.pos.y, tu.pos.z, thR)) this._addC('CIWS', tu, tu.pos.x, tu.pos.y, tu.pos.z, true);
     }
-    for (let _i3 = 0, _a3 = g.lasers; _i3 < _a3.length; _i3++) { const l = _a3[_i3]; if (l.boxVis && l.lockRef && l.lockRef.active) this._addC('LASER BOX', l, l.relayPos.x, l.relayPos.y, l.relayPos.z, false);
+    for (let _i3 = 0, _a3 = g.lasers; _i3 < _a3.length; _i3++) { const l = _a3[_i3]; if (l.boxVis && l.lockRef && l.lockRef.active && this._inR(l.relayPos.x, l.relayPos.y, l.relayPos.z, thR)) this._addC('LASER BOX', l, l.relayPos.x, l.relayPos.y, l.relayPos.z, false);
     }
-    for (let i = 0; i < g.barrels.length; i++) { const b = g.barrels[i]; if (b.active && b.thermalVis) this._addC('BARREL', b, b.pos.x, b.pos.y, b.pos.z, false); }
+    for (let i = 0; i < g.barrels.length; i++) { const b = g.barrels[i]; if (b.active && b.thermalVis && this._inR(b.pos.x, b.pos.y, b.pos.z, thR)) this._addC('BARREL', b, b.pos.x, b.pos.y, b.pos.z, false); }
     for (let i = 1; i < C.length; i++) { const c = C[i]; let j = i - 1; while (j >= 0 && C[j].d > c.d) { C[j + 1] = C[j]; j--; } C[j + 1] = c; }   // by distance (stable)
     let threatN = 0; for (let i = 0; i < C.length; i++) if (C[i].threat) threatN++;
     for (let _i4 = 0, _a4 = g.pickups; _i4 < _a4.length; _i4++) { const pk = _a4[_i4]; if (pk.active && pk.mesh.userData._tv) pk._seen = true;
     }
     if (this._ktKey !== g.lidarKey) { this.knownTurrets = new Set(); this.knownList = []; this.knownSentries.length = 0; this.knownBarrels.length = 0; this.knownBoxes.length = 0; this._ktKey = g.lidarKey; }
-    for (let i = 0; i < g.sentries.length; i++) { const s = g.sentries[i]; if ((s.thermalVis || s._apLos) && s.active && !s._apKnown) { s._apKnown = true; this.knownSentries.push(s); } }
+    for (let i = 0; i < g.sentries.length; i++) { const s = g.sentries[i]; if (s.thermalVis && s.active && !s._apKnown && this._inR(s.pos.x, s.pos.y + 1.2, s.pos.z, thR)) { s._apKnown = true; this.knownSentries.push(s); } }
     for (let i = 0; i < g.barrels.length; i++) { const b = g.barrels[i]; if (b.thermalVis && b.active && !b._apKnown) { b._apKnown = true; this.knownBarrels.push(b); } }
     for (let i = 0; i < g.lasers.length; i++) { const l = g.lasers[i]; if (l.boxVis && !l._apKnown) { l._apKnown = true; this.knownBoxes.push(l); } }
-    { const range = turretRange(g.difficultyTier);
-      for (let _i5 = 0, _a5 = g.turrets; _i5 < _a5.length; _i5++) { const tu = _a5[_i5]; if (tu.active && !this.knownTurrets.has(tu) && (tu.mesh.userData._tv || tu._apLos || (tu.pos.distanceTo(m.pos) < range && g.los3(tu.pos.x, tu.pos.y, tu.pos.z, m.pos.x, m.pos.y, m.pos.z)))) { this.knownTurrets.add(tu); this.knownList.push(tu); this._hz = null; }
-} }
+    for (let _i5 = 0, _a5 = g.turrets; _i5 < _a5.length; _i5++) { const tu = _a5[_i5]; if (tu.active && !this.knownTurrets.has(tu) && tu.mesh.userData._tv && this._inR(tu.pos.x, tu.pos.y, tu.pos.z, thR)) { this.knownTurrets.add(tu); this.knownList.push(tu); this._hz = null; } }
     let node = -1;
     { const c0 = g.cellAt(m.pos.x, m.pos.z), f0 = Math.max(0, Math.min(g.nFloors - 1, g.floorOfY(m.pos.y))); if (c0 >= 0 && this.navOk2(f0 * GRID_SIZE * GRID_SIZE + c0)) node = f0 * GRID_SIZE * GRID_SIZE + c0; else node = g.autoNode(m); }
     const t = this._T;
@@ -1166,7 +1164,7 @@ export class Autopilot {
     let tg = null, td = Infinity;
     for (let _i26 = 0, _a26 = g.targets; _i26 < _a26.length; _i26++) { const x = _a26[_i26]; if (x.active) { const d = m.pos.distanceTo(x.pos); if (d < td) { td = d; tg = x; } }
     }
-    if (!tg || td > TP.lockRange || !tg.mesh.userData._tv || !g.los3(t.x, t.y, t.z, tg.pos.x, tg.pos.y, tg.pos.z)) return null;
+    if (!tg || td > Math.min(TP.lockRange, TP.thermal - 1) || !tg.mesh.userData._tv || !g.los3(t.x, t.y, t.z, tg.pos.x, tg.pos.y, tg.pos.z)) return null;
     const brg = wrapAngle(Math.atan2(-(tg.pos.x - t.x), -(tg.pos.z - t.z)) - t.yaw);
     const cone = TP.seekerDeg * Math.PI / 180 * 0.8;
     const climb = clamp1(1.4 * (tg.pos.y - t.y));
@@ -1458,11 +1456,10 @@ export class Autopilot {
   }
 
   // Add one bracketed contact to this snapshot's list (pooled objects, no allocation once the pool has grown)
-  // inside lock range of the rocket with a clear, direct 3D line of sight (cheap distance test first)
-  _losIn(x, y, z, range) {
+  // within range metres of the rocket (3D)
+  _inR(x, y, z, range) {
     const m = this.g.missile, dx = x - m.pos.x, dy = y - m.pos.y, dz = z - m.pos.z;
-    if (dx * dx + dy * dy + dz * dz > range * range) return false;
-    return this.g.los3(m.pos.x, m.pos.y, m.pos.z, x, y, z);
+    return dx * dx + dy * dy + dz * dz <= range * range;
   }
 
   _addC(kind, obj, x, y, z, threat) {

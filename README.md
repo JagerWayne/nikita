@@ -40,6 +40,10 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.3: auto-targeting only inside thermal reach
+
+- The autopilot only targets, engages and shoots what thermal shows within the thermal sensor's reach minus 1 m (17 m with the standard 18 m sensor; more with thermal upgrades). It no longer picks up turrets and sentries by line of sight further out. The seeker's automatic acquisition uses the same limit.
+
 ## v3.5.2: primary targets follow thermal too
 
 - Primary targets now get their on-screen bracket, the seeker lock and the lock reticle only inside thermal range (18 m by default, more with thermal upgrades). Before that, the HUD shows only a small direction hint at the screen edge when the target is off screen or behind you, never a mark on the target itself.
