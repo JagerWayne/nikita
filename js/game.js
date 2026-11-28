@@ -580,6 +580,7 @@ export class NikitaGame {
       }
     }
 
+    this.syncApDebugUI();   // before the pause early-out below, so the read-out hides while paused and returns on resume
     if (this.paused || this.portraitBlocked) {
       this.audio.updateEngine(false, 2, 0, false);
       this.renderer.render(this.scene, this.camera);

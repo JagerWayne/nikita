@@ -48,7 +48,7 @@ export class Autopilot {
     this.lastGasp = false; this._lgT = 0; this._lgKind = ''; this._lgX = 0; this._lgY = 0; this._lgZ = 0; this._lgObj = null; this._lgBest = Infinity;   // last-gasp scoring run
     this.dash = false; this.dash2 = false; this.ramp = false; this.rampPitch = 0;  // shaft dash and ramp climb: flies without hover (flight.js reads it)
     this.dockHold = null;                  // holding over a fuel dock while it charges the rocket
-    this._dhObj = { pk: null, t: 0 }; this._bwObj = { t: 0 }; this._gateObj = { l: null, wp: 0, side: 1, phase: 'APPROACH', t0: 0 };   // reused records behind dockHold / boxWait / gate
+    this._dhObj = { pk: null, t: 0 }; this._bwObj = { t: 0 }; this._gateObj = { l: null, wp: 0, side: 1, phase: 'APPROACH', t0: 0, waitT: 0 };   // reused records behind dockHold / boxWait / gate
     this.boxTried = new Set(); this.gateBlock = new Map();
     this.pulseFire = false;                // set when the last-gasp pulse should go off; flight.js detonates at the start of the next step
     // ---- everything below is allocated once and reused: the per-step path (sense, steer, fire) creates no objects ----
@@ -507,7 +507,7 @@ export class Autopilot {
       for (let n = P.k; n < Math.min(P.wps.length, P.k + 2); n++) {
         const gi = P.wps[n].gate; if (!gi) continue;
         const l = g.lasers[gi - 1]; if (!l || l.disabled) continue;
-        if (Math.abs(t.z - l.z) < 10) { const gt = this._gateObj; gt.l = l; gt.wp = n; gt.side = Math.sign(t.z - l.z) || 1; gt.phase = 'APPROACH'; gt.t0 = t.time; this.gate = gt; break; }
+        if (Math.abs(t.z - l.z) < 10) { const gt = this._gateObj; gt.l = l; gt.wp = n; gt.side = Math.sign(t.z - l.z) || 1; gt.phase = 'APPROACH'; gt.t0 = t.time; gt.waitT = 0; this.gate = gt; break; }
       }
       if (!this.gate) return null;
     }
@@ -526,7 +526,7 @@ export class Autopilot {
     const a = Math.min(TUNE.brakeCap, TUNE.brakeFrac * t.brakeMax), fanCap = t.fan ? Math.max(t.fan[2] > 3 ? TUNE.crawlSpeed : 0, Math.sqrt(2 * a * Math.max(0, t.fanW - TUNE.fanMargin))) : 99;
     const vMax = Math.max(2, Math.min(6, t.cruise, fanCap));   // 6 m/s keeps the arrival-time estimate tight
     const ready = Math.abs(t.y - yc) < 0.35 && Math.abs(err) < 0.35;   // at the crossing height and pointing across
-    if (t.time - G0.t0 > TUNE.gateMax) { this.gateBlock.set(l, t.time + TUNE.gateBlockFor); this._hz = null; this.gate = null; this.plan = null; this.replanT = 0; this.why = 'LASER GATE: TRYING ANOTHER WAY'; return this.mk(0, climb, 0); }
+    if (t.time - G0.t0 > TUNE.gateMax || (G0.phase !== 'GO' && G0.waitT > TUNE.gateWaitMax)) return this._gateAbort(l, climb);
     if (G0.phase === 'GO') {                                               // committed: hold the speed; a faster or slower one if the timing drifted
       if (this._gateGood(l, dz, ready, yc, cx, G0.v)) { this.why = 'LASER GATE: CROSSING'; return this.mk(yaw, climb, G0.v); }
       for (let v = vMax; v >= 1.5; v -= 0.5) if (this._gateGood(l, dz, ready, yc, cx, v)) { G0.v = v; this.why = 'LASER GATE: CROSSING'; return this.mk(yaw, climb, v); }
@@ -538,15 +538,23 @@ export class Autopilot {
       let best = null;                                                     // the safe speed nearest to the current one (smooth), preferring faster
       for (let v = vMax; v >= 1.5; v -= 0.5) if (this._gateGood(l, dz, ready, yc, cx, v) && (best === null || Math.abs(v - t.speed) < Math.abs(best - t.speed) - 0.01)) best = v;
       if (best !== null) {
-        if (dz < 2.2) { G0.phase = 'GO'; G0.v = best; }
+        if (dz < 2.2) { G0.phase = 'GO'; G0.v = best; G0.waitT = 0; }
         this.why = dz < 2.2 ? 'LASER GATE: CROSSING' : 'LASER GATE: TIMING THE GAP';
         return this.mk(yaw, climb, best);
       }
     }
+    if (dz < 3) G0.waitT += dt;                                            // at the stand-off line with no safe gap yet (or not lined up): the wait is timed
     this.why = dz < 2.8 ? 'LASER GATE: WAITING FOR A GAP' : 'LASER GATE: APPROACH';
     return this.mk(yaw, climb, Math.min(vMax, ready ? stopAt : Math.min(stopAt, 1.5)));
   }
 
+
+  // A gate that will not open or cannot be crossed: avoid that grid for a while and plan again (another route, or the mission falls through
+  // to the next task: a LASER_SWITCH whose only way is this grid is marked out of reach by newLaserPlan).
+  _gateAbort(l, climb) {
+    this.gateBlock.set(l, this.t.time + TUNE.gateBlockFor); this._hz = null; this.gate = null; this.plan = null; this.replanT = 0; this.why = 'LASER GATE: TRYING ANOTHER WAY';
+    return this.mk(0, climb, 0);
+  }
 
   // A 3-line (pulse) grid close by: its beams are fixed at 1.55 / 3.55 / 5.55 m, so 2.55 m is safe anywhere, at any angle, any time.
   // Returns the crossing height to hold, or null.
@@ -1435,7 +1443,7 @@ export class Autopilot {
     const sight = isBox ? (g.los3(t.x, t.y, t.z, aimPX, aimPY, aimPZ) || g.los3(t.x, t.y, t.z, best.x, best.y, best.z))
       : (g.los3(t.x, t.y, t.z, aimPX, aimPY, aimPZ) && g.los3(t.x, t.y, t.z, best.x, best.y, best.z));
     const clearShot = sight && !blocked;
-    if (clearShot && best.d <= aimRange) {
+    if (!this.gate && clearShot && best.d <= aimRange) {   // never while crossing a gate: its command is exact and unthrottled
       out.yaw = clamp1(TUNE.aimYawGain * yawErr - TUNE.aimYawDamp * t.yawRate);
       out.climb = clamp1(TUNE.aimClimbGain * (aimY - t.y) - TUNE.climbDamp * t.vSpeed);
       out.speed = Math.min(out.speed, TUNE.aimSpeedCap);

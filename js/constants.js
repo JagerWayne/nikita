@@ -226,6 +226,7 @@ export const AUTOPILOT_TUNING = Object.freeze({
   scanMax: 10, boxWaitMax: 8, spotMax: 12,    // 360 scan, shooting a switch box, fighting a turret from its spot
   engageMax: 25,                              // longest a turret engagement is kept as the mission
   gateMax: 25, gateBlockFor: 30,              // a laser gate that will not open: give up, avoid that grid for a while
+  gateWaitMax: 6,                             // s waiting at a gate's stand-off line with no safe gap (or not lined up): drop the gate at once, an alternate route or the next task takes over
   turretIgnoreFor: 60,                        // a turret that could not be killed is ignored for this long
   // --- guidance (heading and altitude PD, look-ahead pursuit)
   yawGain: 2.4, yawDamp: 0.35,                // yaw stick = gain * heading error - damp * yaw rate

@@ -734,6 +734,17 @@ export const hudMethods = {
 
   // Autopilot flying: the speed lever and the stick show what it commands (render path, visual only: reads pilot._prevCmd
   // and missile.autoSpeed, writes nothing the simulation reads). Both turn cyan; manual control takes over as before.
+  // Autopilot debug read-out (Dev Override): shown only while the flight HUD is up, the game is running and no modal is open; back on
+  // resume. Visual only: it touches the DOM, never the simulation. The display style is written only when the answer changes.
+  syncApDebugUI() {
+    const E = this._apdEl || (this._apdEl = { el: document.getElementById('ap-debug'), hud: document.getElementById('hud-layer'), shown: false, modals: ['pause-modal', 'autopilot-modal', 'upgrade-modal', 'briefing-modal', 'clear-modal', 'fail-modal', 'nk-share'].map((id) => document.getElementById(id)) });
+    if (!E.el) return;
+    let want = !!(this.cfg.apDebug && !this.paused && E.hud && E.hud.style.display === 'block');
+    for (let i = 0; want && i < E.modals.length; i++) { const m = E.modals[i]; if (m && m.style.display && m.style.display !== 'none') want = false; }
+    if (want !== E.shown) { E.shown = want; E.el.style.display = want ? 'block' : 'none'; }
+    this._apDbgShown = want;
+  },
+
   updateAutoControlsUI(dt) {
     const m = this.missile, P = this.pilot;
     const on = !!(P && P.active && m.active && m.auto && this.state === 'PLAYING');

@@ -40,6 +40,13 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.7: debug read-out hides behind menus, laser gates stop stalling
+
+- The Autopilot Debug read-out (Dev Override) now sits below every menu: it is hidden while the game is paused or any modal (pause, autopilot settings, upgrade bay, briefing, results) is open, and returns on resume. It no longer covers the checkboxes and sliders.
+- The autopilot gives up on a laser gate after 6 s of waiting at the stand-off line with no safe gap (or not lined up) and plans another route, instead of waiting up to 25 s. A switch box reachable only through that grid is marked out of reach so the next task starts at once.
+- While crossing a gate, target aiming no longer overrides the gate's exact steering or speed.
+- Same seed plays out identically at 60 Hz and 120 Hz.
+
 ## v3.5.6: autopilot fire control follows the mission target
 
 - Fire control now locks the contact the mission is flying to (the barrel being cleared, the turret or sentry being engaged, the laser switch box) before any other contact. Before, a laser box seen off to the side could pull the aim away from the barrel the pilot was lining up on, and the autopilot sat in that lock without ever firing.

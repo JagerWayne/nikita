@@ -432,9 +432,9 @@ button.daily-badge:hover, button.daily-badge:focus-visible { background: rgba(25
 #ov-close-btn { flex: 0 0 46px; min-height: 24px; }
 #ov-warp-go { flex: 0 0 64px; }
 #ov-seed-apply, #ov-seed-rand { flex: 0 0 54px; }
-/* Autopilot debug read-out: below the full map (z 55), top-centre, clear of the bottom gauge cluster */
+/* Autopilot debug read-out: above the flight HUD (z 10) but below every modal backdrop (z 20) and the full map (z 55), top-centre, clear of the bottom gauge cluster. js/hud.js (syncApDebugUI) also hides it while paused or a modal is open. */
 #ap-debug {
-  position: fixed; left: 50%; transform: translateX(-50%); top: calc(max(10px, env(safe-area-inset-top)) + 70px); z-index: 50;
+  position: fixed; left: 50%; transform: translateX(-50%); top: calc(max(10px, env(safe-area-inset-top)) + 70px); z-index: 15;
   margin: 0; padding: 6px 8px; max-width: min(560px, 70vw); font: 10px/1.35 monospace; color: #b7ffd9;
   background: rgba(2, 10, 6, 0.82); border: 1px solid rgba(0, 255, 136, 0.45); border-radius: 4px; pointer-events: none; white-space: pre-wrap;
 }

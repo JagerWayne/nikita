@@ -266,7 +266,7 @@ export const flightMethods = {
     }
     if (this.pilot) {
       this.pilot.sense(dt);                                    // flight telemetry, every frame
-      if (this.cfg.apDebug) {
+      if (this.cfg.apDebug && this._apDbgShown) {
         this._apDbgT = (this._apDbgT || 0) - dt;
         if (this._apDbgT <= 0) { this._apDbgT = 0.2; const el = document.getElementById('ap-debug'); if (el) el.textContent = this.pilot.debugText(); }
       }

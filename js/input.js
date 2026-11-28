@@ -945,7 +945,7 @@ export const inputMethods = {
       if (pauseOv) pauseOv.checked = false;
     });
     document.getElementById('ov-inf-fuel').addEventListener('change', (e) => this.cfg.infFuel = e.target.checked);
-    document.getElementById('ov-apdebug').addEventListener('change', (e) => { this.cfg.apDebug = e.target.checked; const el = document.getElementById('ap-debug'); if (el) el.style.display = e.target.checked ? 'block' : 'none'; });
+    document.getElementById('ov-apdebug').addEventListener('change', (e) => { this.cfg.apDebug = e.target.checked; this.syncApDebugUI(); });
     document.getElementById('ov-god-mode').addEventListener('change', (e) => this.cfg.godMode = e.target.checked);
     document.getElementById('ov-inf-boost').addEventListener('change', (e) => this.cfg.infBoost = e.target.checked);
     document.getElementById('ov-homing').addEventListener('change', (e) => this.cfg.homing = e.target.checked);
