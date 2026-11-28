@@ -295,7 +295,9 @@ export const AUTOPILOT_TUNING = Object.freeze({
   hitFrac: 1.15,                              // fire when the predicted sideways miss is under this fraction of the hit radius
   lockFramesMin: 1, trackAlpha: 6,            // steps in view to confirm a track (1 = shoot on first contact); velocity smoothing rate
   giveUpAfter: 6, ignoreFor: 20,              // no kill in 6 s: ignore that contact for 20 s (the clock waits while the rocket is still closing the range or climbing, see giveUpClimbMiss)
-  giveUpClimbMiss: 1.0, giveUpClimbSpeed: 0.2, // the give-up clock is frozen while the height miss is above this (m) and the rocket climbs / sinks faster than this (m/s)
+  giveUpClimbMiss: 1.0, giveUpClimbSpeed: 0.2, // once rounds were fired, the give-up clock waits while the height miss is above this (m) and the rocket climbs / sinks faster than this (m/s)
+  missionTargetBonus: 1000,                   // fire-control score added to the contact the mission is flying to (box, turret, sentry, barrel): it beats any other contact
+  closeRate: 0.5,                             // m/s: an out-of-range contact counts as being closed on above this
   centerReleaseMult: 2,                       // the first-contact 'centred' latch is released again when the heading error passes firstFireCenterDeg times this
   boxClimbVert: 1.5,                          // laser box height window (m) while the rocket is climbing / sinking onto it
   reserveRounds: 4,                           // rounds kept for threats

@@ -1357,18 +1357,20 @@ export class Autopilot {
     }
   }
 
-  // Would a bullet fired now pass close to a fuel barrel that is near enough to us for its blast (9 m) to reach us?
-  barrelInLine(tx, ty, tz) {
+  // The nearest fuel barrel (other than `skip`) that a bullet fired now at (tx, ty, tz) would pass close to, or null. No allocation.
+  barrelBlocker(tx, ty, tz, skip) {
     const t = this.t, g = this.g, dx = tx - t.x, dy = ty - t.y, dz = tz - t.z, L = Math.hypot(dx, dy, dz) || 1;
-    for (const b of g.barrels) {
-      if (!b.active) continue;
+    let hit = null, hitAlong = 1e9;
+    for (let i = 0; i < g.barrels.length; i++) {
+      const b = g.barrels[i];
+      if (!b.active || b === skip) continue;
       const bx = b.pos.x - t.x, by = b.pos.y - t.y, bz = b.pos.z - t.z;
       const along = (bx * dx + by * dy + bz * dz) / L;
-      if (along < 0 || along > L + 1) continue;
+      if (along < 0 || along > L + 1 || along >= hitAlong) continue;
       const off = Math.hypot(bx - dx / L * along, by - dy / L * along, bz - dz / L * along);
-      if (off < 1.4 && Math.hypot(bx, by, bz) < 11.5) return true;
+      if (off < 1.4) { hit = b; hitAlong = along; }
     }
-    return false;
+    return hit;
   }
 
   // Choose the target, compute the lead, steer onto it and pull the trigger only when the predicted miss is inside the hit area.
@@ -1378,7 +1380,7 @@ export class Autopilot {
     const g = this.g, t = this.t;
     this.updateTracks(dt);
     if (!this.ignoreUntil) this.ignoreUntil = new Map();
-    const F = this.fc || (this.fc = { tgt: null, since: 0, burst: 0, pause: 0, prevErr: 9, centered: false });
+    const F = this.fc || (this.fc = { tgt: null, since: 0, burst: 0, pause: 0, prevErr: 9, centered: false, fired: 0, prevD: 0 });
     g.gunHeld = false; this.shot = null;
     if (g.gunAmmo <= 0 || g.missile.drop > 0) { F.tgt = null; return out; }
     let best = null, bestS = -1e9;
@@ -1393,12 +1395,22 @@ export class Autopilot {
         if (!this._clusterClear(t.x, t.y, t.z, this._barrelSafeDist())) continue;
       } else if (k.kind !== 'CIWS' && !k.threat && g.gunAmmo <= TUNE.reserveRounds) continue;      // keep a few rounds for threats
       const brg = wrapAngle(Math.atan2(-(k.x - t.x), -(k.z - t.z)) - t.yaw);
-      const goal = this.boxGoal === k.obj || goalObj === k.obj;
-      const sc = (10 - FIRE_TIER[k.kind]) * 100 + (goal ? 50 : 0) + (k.threat ? 20 : 0) - k.d * 0.4 - Math.abs(brg) * 3 + (F.tgt === k ? 6 : 0);
+      const goal = this.boxGoal === k.obj || goalObj === k.obj;   // the contact the mission is flying to: it outranks every other contact
+      const sc = (10 - FIRE_TIER[k.kind]) * 100 + (goal ? TUNE.missionTargetBonus : 0) + (k.threat ? 20 : 0) - k.d * 0.4 - Math.abs(brg) * 3 + (F.tgt === k ? 6 : 0);
       if (sc > bestS) { bestS = sc; best = k; }
     }
     if (!best) { F.tgt = null; return out; }
-    if (F.tgt !== best) { F.tgt = best; F.since = t.time; F.burst = 0; F.pause = 0; F.prevErr = 9; F.centered = false; }
+    // a fuel barrel in the line of fire: shoot it first when it is far enough away and its whole chain stays clear of the rocket;
+    // otherwise (too close, or its chain would reach us) the shot is blocked
+    let blocked = false;
+    const blk = this.barrelBlocker(best.x, best.y, best.z, best.obj);
+    if (blk) {
+      const safe = this._barrelSafeDist(), bt = this.tracks.get(blk);
+      this._barrelCluster(blk);
+      if (Math.hypot(blk.pos.x - t.x, blk.pos.y - t.y, blk.pos.z - t.z) < safe || !this._clusterClear(t.x, t.y, t.z, safe)) blocked = true;
+      else if (bt && bt.seen >= TUNE.lockFramesMin && bt.d <= FIRE_SPEC.BARREL.range && !((this.ignoreUntil.get(blk) || 0) > t.time)) best = bt;
+    }
+    if (F.tgt !== best) { F.tgt = best; F.since = t.time; F.burst = 0; F.pause = 0; F.prevErr = 9; F.centered = false; F.fired = 0; F.prevD = best.d; }
     const sp = FIRE_SPEC[best.kind], isBox = best.kind === 'LASER BOX';
     // lead: bullet time of flight at 120 m/s plus our own speed; aim at where a moving sentry will be
     const tof = best.d / (GUN_SPEED + t.speed);
@@ -1411,7 +1423,10 @@ export class Autopilot {
     // the aim override and the speed cap only start inside aimCapRange (barrels: their fire range); farther out the route keeps its speed
     const aimRange = best.kind === 'BARREL' ? sp.range : Math.min(sp.range, TUNE.aimCapRange);
     // no kill in giveUpAfter s: give up. The clock waits while the rocket is still closing the range or climbing onto the contact.
-    if (best.d > aimRange || (vertMiss > TUNE.giveUpClimbMiss && Math.abs(t.vSpeed) > TUNE.giveUpClimbSpeed)) F.since += dt;
+    // Out of range and still closing is no lock yet; climbing onto a contact only waits once rounds have been fired at it. A lock that
+    // has not fired a single round within giveUpAfter is dropped however it moves, so the pilot never sits in a lock that cannot fire.
+    if ((best.d > aimRange && F.prevD - best.d > TUNE.closeRate * dt) || (F.fired > 0 && vertMiss > TUNE.giveUpClimbMiss && Math.abs(t.vSpeed) > TUNE.giveUpClimbSpeed)) F.since += dt;
+    F.prevD = best.d;
     if (t.time - F.since > TUNE.giveUpAfter) { this.ignoreUntil.set(best.obj, t.time + TUNE.ignoreFor); F.tgt = null; return out; }   // give up for ignoreFor s
     // strict direct line of sight: from the rocket to the predicted aim point AND to the contact itself, and no barrel in the way. A contact
     // seen only through a wall (thermal / penetration sensors, _tv) is never shot at. A switch box sits flush in a wall: a clear line to
@@ -1419,7 +1434,7 @@ export class Autopilot {
     const aimPX = ax, aimPY = best.y, aimPZ = az;
     const sight = isBox ? (g.los3(t.x, t.y, t.z, aimPX, aimPY, aimPZ) || g.los3(t.x, t.y, t.z, best.x, best.y, best.z))
       : (g.los3(t.x, t.y, t.z, aimPX, aimPY, aimPZ) && g.los3(t.x, t.y, t.z, best.x, best.y, best.z));
-    const clearShot = sight && !this.barrelInLine(aimPX, aimPY, aimPZ);
+    const clearShot = sight && !blocked;
     if (clearShot && best.d <= aimRange) {
       out.yaw = clamp1(TUNE.aimYawGain * yawErr - TUNE.aimYawDamp * t.yawRate);
       out.climb = clamp1(TUNE.aimClimbGain * (aimY - t.y) - TUNE.climbDamp * t.vSpeed);
@@ -1438,7 +1453,7 @@ export class Autopilot {
     const onTarget = strict || (!F.centered && closing && ae <= TUNE.firstFireDeg * DEG && vertMiss < (isBox ? vertTol : sp.vert * 1.5));
     F.pause = Math.max(0, F.pause - dt);
     let fire = false;
-    if (onTarget && clearShot && F.pause <= 0) { fire = true; F.burst += dt * GUN_RATE; if (F.burst >= sp.need + TUNE.burstExtra) { F.burst = 0; F.pause = TUNE.burstPause; } }
+    if (onTarget && clearShot && F.pause <= 0) { fire = true; F.fired++; F.burst += dt * GUN_RATE; if (F.burst >= sp.need + TUNE.burstExtra) { F.burst = 0; F.pause = TUNE.burstPause; } }
     g.gunHeld = fire;
     const S = this._shot;
     S.kind = best.kind; S.d = best.d; S.lead = Math.hypot(ax - best.x, az - best.z); S.latMiss = latMiss; S.vertMiss = vertMiss;
