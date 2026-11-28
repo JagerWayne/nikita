@@ -287,19 +287,23 @@ export const AUTOPILOT_TUNING = Object.freeze({
   rampMinRise: 0.5, rampLevelOut: 0.25, rampErr: 0.3, rampHoldErr: 0.5,                 // hover goes off with this much height still to climb, comes back at the top below this height; heading error limits (rad)
   shaftLineUp: 4,                             // within this distance of a tunnel mouth, hold its height (and crawl until there)
   // --- fire control
-  aimYawGain: 4.6, aimYawDamp: 0.5, aimClimbGain: 2.2, aimSpeedCap: 1.5,   // steer onto the lead point (snappy, rate-damped so the nose settles) and slow right down
+  aimYawGain: 4.6, aimYawDamp: 0.5, aimClimbGain: 2.2, aimSpeedCap: 2.8,   // steer onto the lead point (snappy, rate-damped so the nose settles) and slow down, but only once the contact is in clear sight and inside aimCapRange
+  aimCapRange: 18,                            // aim override and the aimSpeedCap apply only with a clear line and inside this range (m; barrels keep their own fire range); before that the route's speed and heading stay
   engageYawGain: 4.5,                         // facing a contact from a firing spot / turning onto a laser switch box
   firstFireDeg: 13,                           // first contact: fire while the nose is closing on the aim point and within this many degrees...
   firstFireCenterDeg: 3,                      // ...until it has once been this close; from then on only the strict hit test fires
-  hitFrac: 0.8,                               // fire when the predicted sideways miss is under this fraction of the hit radius
+  hitFrac: 1.15,                              // fire when the predicted sideways miss is under this fraction of the hit radius
   lockFramesMin: 1, trackAlpha: 6,            // steps in view to confirm a track (1 = shoot on first contact); velocity smoothing rate
-  giveUpAfter: 6, ignoreFor: 20,              // no kill in 6 s: ignore that contact for 20 s
+  giveUpAfter: 6, ignoreFor: 20,              // no kill in 6 s: ignore that contact for 20 s (the clock waits while the rocket is still closing the range or climbing, see giveUpClimbMiss)
+  giveUpClimbMiss: 1.0, giveUpClimbSpeed: 0.2, // the give-up clock is frozen while the height miss is above this (m) and the rocket climbs / sinks faster than this (m/s)
+  centerReleaseMult: 2,                       // the first-contact 'centred' latch is released again when the heading error passes firstFireCenterDeg times this
+  boxClimbVert: 1.5,                          // laser box height window (m) while the rocket is climbing / sinking onto it
   reserveRounds: 4,                           // rounds kept for threats
   burstExtra: 2, burstPause: 0.15,            // rounds beyond the kill count per burst, pause between bursts
   fire: {                                     // per contact kind
     CIWS: { range: 30, hitR: 1.0, vert: 0.8 },
     SENTRY: { range: 28, hitR: 0.7, vert: 0.95 },
-    'LASER BOX': { range: 36, hitR: 0.75, vert: 0.6 },
+    'LASER BOX': { range: 36, hitR: 0.75, vert: 1.1 },
     BARREL: { range: 34, hitR: 0.6, vert: 0.8 }
   },
   // --- threats and evasion

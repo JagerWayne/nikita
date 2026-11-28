@@ -1399,31 +1399,43 @@ export class Autopilot {
     }
     if (!best) { F.tgt = null; return out; }
     if (F.tgt !== best) { F.tgt = best; F.since = t.time; F.burst = 0; F.pause = 0; F.prevErr = 9; F.centered = false; }
-    if (t.time - F.since > TUNE.giveUpAfter) { this.ignoreUntil.set(best.obj, t.time + TUNE.ignoreFor); F.tgt = null; return out; }   // no kill in 6 s: give up for 20 s
-    const sp = FIRE_SPEC[best.kind];
+    const sp = FIRE_SPEC[best.kind], isBox = best.kind === 'LASER BOX';
     // lead: bullet time of flight at 120 m/s plus our own speed; aim at where a moving sentry will be
     const tof = best.d / (GUN_SPEED + t.speed);
     const ax = best.x + best.vx * tof, az = best.z + best.vz * tof;
     const yawErr = wrapAngle(Math.atan2(-(ax - t.x), -(az - t.z)) - t.yaw);
     // altitude: the gun fires level from the nose, so match the target's hit height (within the room's floor / ceiling)
     const aimY = Math.max(t.y - t.agl + 1.0, Math.min(t.y + t.ceil - 0.8, best.y));
-    out.yaw = clamp1(TUNE.aimYawGain * yawErr - TUNE.aimYawDamp * t.yawRate);
-    out.climb = clamp1(TUNE.aimClimbGain * (aimY - t.y) - TUNE.climbDamp * t.vSpeed);
-    out.speed = Math.min(out.speed, TUNE.aimSpeedCap);
     // predicted miss: sideways (from the heading error) and vertical against the height we can actually reach
     const latMiss = Math.abs(Math.sin(yawErr)) * best.d, vertMiss = Math.abs(t.y - aimY);
+    // the aim override and the speed cap only start inside aimCapRange (barrels: their fire range); farther out the route keeps its speed
+    const aimRange = best.kind === 'BARREL' ? sp.range : Math.min(sp.range, TUNE.aimCapRange);
+    // no kill in giveUpAfter s: give up. The clock waits while the rocket is still closing the range or climbing onto the contact.
+    if (best.d > aimRange || (vertMiss > TUNE.giveUpClimbMiss && Math.abs(t.vSpeed) > TUNE.giveUpClimbSpeed)) F.since += dt;
+    if (t.time - F.since > TUNE.giveUpAfter) { this.ignoreUntil.set(best.obj, t.time + TUNE.ignoreFor); F.tgt = null; return out; }   // give up for ignoreFor s
     // strict direct line of sight: from the rocket to the predicted aim point AND to the contact itself, and no barrel in the way. A contact
-    // seen only through a wall (thermal / penetration sensors, _tv) is never shot at.
+    // seen only through a wall (thermal / penetration sensors, _tv) is never shot at. A switch box sits flush in a wall: a clear line to
+    // either its relay point or the lead point is enough.
     const aimPX = ax, aimPY = best.y, aimPZ = az;
-    const clearShot = g.los3(t.x, t.y, t.z, aimPX, aimPY, aimPZ) && g.los3(t.x, t.y, t.z, best.x, best.y, best.z) && !this.barrelInLine(aimPX, aimPY, aimPZ);
-    const strict = latMiss < sp.hitR * TUNE.hitFrac && vertMiss < sp.vert;
+    const sight = isBox ? (g.los3(t.x, t.y, t.z, aimPX, aimPY, aimPZ) || g.los3(t.x, t.y, t.z, best.x, best.y, best.z))
+      : (g.los3(t.x, t.y, t.z, aimPX, aimPY, aimPZ) && g.los3(t.x, t.y, t.z, best.x, best.y, best.z));
+    const clearShot = sight && !this.barrelInLine(aimPX, aimPY, aimPZ);
+    if (clearShot && best.d <= aimRange) {
+      out.yaw = clamp1(TUNE.aimYawGain * yawErr - TUNE.aimYawDamp * t.yawRate);
+      out.climb = clamp1(TUNE.aimClimbGain * (aimY - t.y) - TUNE.climbDamp * t.vSpeed);
+      out.speed = Math.min(out.speed, TUNE.aimSpeedCap);
+    }
+    // a switch box gets a taller height window while the rocket is climbing / sinking onto it
+    const vertTol = isBox && Math.abs(t.vSpeed) > TUNE.giveUpClimbSpeed ? Math.max(sp.vert, TUNE.boxClimbVert) : sp.vert;
+    const strict = latMiss < sp.hitR * TUNE.hitFrac && vertMiss < vertTol;
     // first contact: open fire while the nose is still swinging onto the aim point, inside a relaxed cone; once it has centred, only the
-    // strict hit test fires (the cone has tightened to it)
+    // strict hit test fires (the cone has tightened to it). The latch is released again when the nose drifts out past centerReleaseMult times it.
     const ae = Math.abs(yawErr);
     if (ae < TUNE.firstFireCenterDeg * DEG) F.centered = true;
+    else if (ae > TUNE.firstFireCenterDeg * TUNE.centerReleaseMult * DEG) F.centered = false;
     const closing = ae <= F.prevErr + 1e-4;
     F.prevErr = ae;
-    const onTarget = strict || (!F.centered && closing && ae <= TUNE.firstFireDeg * DEG && vertMiss < sp.vert * 1.5);
+    const onTarget = strict || (!F.centered && closing && ae <= TUNE.firstFireDeg * DEG && vertMiss < (isBox ? vertTol : sp.vert * 1.5));
     F.pause = Math.max(0, F.pause - dt);
     let fire = false;
     if (onTarget && clearShot && F.pause <= 0) { fire = true; F.burst += dt * GUN_RATE; if (F.burst >= sp.need + TUNE.burstExtra) { F.burst = 0; F.pause = TUNE.burstPause; } }

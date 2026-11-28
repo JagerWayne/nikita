@@ -40,6 +40,13 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.5: autopilot keeps its speed until a switch box or unit is in clear sight
+
+- The autopilot no longer crawls at 1.5 m/s as soon as a laser switch box, turret or sentry shows up on thermal. The aim override and the speed cap (now 2.8 m/s) start only with a clear line of fire and inside 18 m; before that it keeps the route's speed and heading, even if the contact is behind a wall.
+- Switch boxes sit flush in walls: a clear line to either the box or the lead point is enough, the height window is wider (1.1 m, 1.5 m while climbing onto it), the sideways hit fraction is 1.15, and the first-contact "centred" latch is released again when the nose drifts out past 6 degrees, so a swaying hover keeps firing.
+- The 6 s give-up clock waits while the rocket is still closing the range or climbing onto the contact.
+- Same seed plays out identically at 60 Hz and 120 Hz.
+
 ## v3.5.4: seeded simulation, queued actions, UI fixes
 
 - Pausing (blur, tab switch, back button) while the full map is open now closes the map, so the pause menu is never hidden under it.
