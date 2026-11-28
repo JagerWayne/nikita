@@ -74,6 +74,12 @@ export class Autopilot {
     this._S = null;                                                      // search scratch buffers (distances, parents, heap, queue)
     this._pickGoals = new Map();
     this._goalPick = (i) => this._pickGoals.has(i);
+    // tactical behaviours (Autopilot Settings): scalar state only, filled in place
+    this.reconOn = false; this.reconObj = null; this.reconX = 0; this.reconY = 0; this.reconZ = 0; this.reconTimer = 0; this.reconPhase = 0; this.reconTravelT = 0;
+    this.reconAcc = 0; this.reconLast = 0; this._reconGoal = -1; this._goalRecon = (i) => this._nearTile(i, this._reconGoal, TUNE.reconNear);
+    this.trLaser = null; this.trTried = 0; this.trSide = 0; this.trEnd = 0; this.trSweepT = 0; this.trAcc = 0; this.trLast = 0; this.trDone = new Set(); this.trA1 = Infinity; this.trA2 = Infinity;
+    this._trGoal = -1; this._goalTr = (i) => this._nearTile(i, this._trGoal, 1);
+    this.coverT = 0; this.coverHold = 0; this.coverRepick = 0; this.coverObj = null; this.coverX = 0; this.coverZ = 0; this.coverCool = 0; this.incObj = null; this.incN = 0; this.incT0 = -99;
     this._W = new Float64Array(7); this._ord = new Int8Array(7); this._ordN = 0; this._ordRev = -1;   // task weights and their order (rebuilt when the settings change)
     this._wpGoal = -1; this._goalWp = (i) => i === this._wpGoal; this.wpBlockT = 0; this._wpSeq = -1;   // the pilot's map waypoint (route goal tile, retry timer, last seen waypoint number)
     this._brGoals = new Map(); this._goalBreach = (i) => this._brGoals.has(i);
@@ -189,6 +195,8 @@ export class Autopilot {
     if (this._boxKey !== this.g.lidarKey) { this.boxTried = new Set(); this._boxKey = this.g.lidarKey; }
     if (this._brKey !== this.g.lidarKey) { this.breachTried = new Set(); this._brKey = this.g.lidarKey; }
     this.wpBlockT = 0;
+    this.reconOn = false; this.reconObj = null; this.trLaser = null; this.trSweepT = 0; this.coverT = 0; this.coverObj = null; this.coverCool = 0; this.incObj = null; this.incN = 0;
+    if (this._trKey !== this.g.lidarKey) { this.trDone.clear(); this._trKey = this.g.lidarKey; }
     this.breachT = null; this.breachFire = false; if (this._hnKey !== this.g.lidarKey) { this.huntNoRoute = false; this._hnKey = this.g.lidarKey; }
   }
 
@@ -435,6 +443,8 @@ export class Autopilot {
     if (Mi === 'PICKUP') { this.newPickupPlan(); return; }
     if (Mi === 'BREACH') { this.newBreachPlan(); return; }
     if (Mi === 'WAYPOINT') { this.newWaypointPlan(); return; }
+    if (Mi === 'RECON') { this.newReconPlan(); return; }
+    if (Mi === 'LASER_TRACE') { this.newTracePlan(); return; }
     if (g.xgrid && t.node >= 0) { const v = g.xCellVal(t.floor, t.node % (GRID_SIZE * GRID_SIZE)); if (g.xgrid[t.node] !== v) { g.xgrid[t.node] = v; g.xgridDirty = true; } }
     if (t.node < 0) { this.plan = null; this.replanT = 0.5; this.why = 'NO POSITION FIX'; return; }   // between floors / over a hole: try again shortly
     const p = this.planFrontier(t.node);
@@ -630,6 +640,45 @@ export class Autopilot {
         return this.fire(dt, out);
       }
     }
+    // --- cover peek: sustained fire from the unit being engaged -> duck behind the nearest corner for a moment, then re-engage
+    if (this.coverCool > 0) this.coverCool -= dt;
+    if (this.coverT > 0) {
+      const o = this.coverObj;
+      this.coverT -= dt;
+      const seen = o && o.active && g.los3(t.x, t.y, t.z, o.pos.x, o.pos.y + (o.groundY !== undefined ? 1.2 : 0), o.pos.z);
+      if (o && o.active && !seen) this.coverHold += dt;                   // out of its sight: hold a moment
+      else if (seen && this.coverRepick < 2 && Math.hypot(this.coverX - t.x, this.coverZ - t.z) < 1.2) { this.coverRepick++; if (!this._findCover(o)) this.coverT = 0; }   // the unit moved: next corner
+      if (this.coverT <= 0 || this.coverHold >= TUNE.coverTime || !o || !o.active) { this.coverT = 0; this.coverCool = TUNE.coverCool; this.incN = 0; }
+      else {
+        const dx = this.coverX - t.x, dz = this.coverZ - t.z, d = Math.hypot(dx, dz), brg = wrapAngle(Math.atan2(-dx, -dz) - t.yaw);
+        this.why = 'COVER PEEK: BREAKING THE LOCK'; g.gunHeld = false;
+        const v = d > 0.4 ? Math.min(3.5, d * 1.6) * Math.max(0, 1 - Math.abs(brg) / 1.6) : 0;            // move while still turning
+        return this.laserGuard(this.smoothCmd(dt, this.mk(clamp1(TUNE.engageYawGain * brg - TUNE.aimYawDamp * t.yawRate), clamp1(1.4 * (g.autoNodeAlt(t.node >= 0 ? t.node : 0) - t.y)), v)));
+      }
+    }
+    if (g.autoPrefs.coverPeek && this.coverCool <= 0 && this.incObj && this.incObj.active && t.time - this.incT0 < TUNE.coverWindow &&
+        this.incN >= (t.hull < 60 ? TUNE.coverHits - 1 : TUNE.coverHits) && this._engaging(this.incObj) && this._findCover(this.incObj)) {
+      this.coverT = TUNE.coverMax; this.coverHold = 0; this.coverRepick = 0; this.coverObj = this.incObj; g.pushFeed('AUTOPILOT: UNDER FIRE — COVER PEEK', 'amber');
+      return this.mk(0, 0, 0);
+    }
+    // --- hit-origin recon: at the shooter's position, sweep 360 for up to reconSec (fire control shoots whatever it finds)
+    if (this.reconOn && this.mission === 'RECON') {
+      if (!this.reconObj || !this.reconObj.active) { this._reconEnd('AUTOPILOT: RECON — SHOOTER CLEARED'); }
+      else if (this.reconPhase === 1) {
+        this.reconTimer -= dt;
+        this.reconAcc += Math.abs(wrapAngle(t.yaw - this.reconLast)); this.reconLast = t.yaw;
+        if (this.reconTimer <= 0) this._reconEnd('AUTOPILOT: RECON — NOTHING FOUND, RESUMING');
+        else { this._holdStuck(t); this.why = 'RECON: SWEEPING FOR THE SHOOTER'; return this.fire(dt, this.mk(1, clamp1((g.autoNodeAlt(t.node >= 0 ? t.node : 0) - t.y) * 1.4), 0)); }
+      } else if ((this.reconTravelT += dt) > TUNE.reconTravelMax) this._reconEnd('AUTOPILOT: RECON — SHOOTER OUT OF REACH');
+    }
+    // --- laser trace: at a barrier end, sweep until the switch box shows up (then LASER_SWITCH takes over) or try the other end
+    if (this.trSweepT > 0 && this.mission === 'LASER_TRACE') {
+      const L = this.trLaser;
+      this.trSweepT -= dt;
+      if (!L || L.disabled || L._apKnown) { this.trSweepT = 0; this._decT = 0; }
+      else if (this.trSweepT <= 0) { this.plan = null; this.replanT = 0; if ((this.trTried & 3) === 3) this._traceEnd(L, 'AUTOPILOT: NO SWITCH AT EITHER END OF THE BARRIER'); }
+      else { this._holdStuck(t); this.why = 'LASER TRACE: LOOKING FOR THE SWITCH'; return this.fire(dt, this.mk(1, clamp1((g.autoNodeAlt(t.node >= 0 ? t.node : 0) - t.y) * 1.4), 0)); }
+    }
     // --- 360 scan where unexplored tiles are still around
     if (this.scan) {
       const S = this.scan; S.acc += Math.abs(wrapAngle(t.yaw - S.last)); S.last = t.yaw; S.t += dt;
@@ -666,7 +715,7 @@ export class Autopilot {
         const X = g.xgrid, haz = this.hazards().hard;
         const gi = this.plan.goal, gc = gi % (GRID_SIZE * GRID_SIZE), G = GRID_SIZE, gx = gc % G, gz = (gc / G) | 0;
         const stillFrontier = (gx > 0 && !X[gi - 1]) || (gx < G - 1 && !X[gi + 1]) || (gz > 0 && !X[gi - G]) || (gz < G - 1 && !X[gi + G]);
-        if (!stillFrontier && !this.plan.hunt && !this.plan.pickup && !this.plan.laser && !this.plan.attack && !this.plan.breach && !this.plan.waypoint) valid = false;   // the goal got explored on the way: pick the next one
+        if (!stillFrontier && !this.plan.hunt && !this.plan.pickup && !this.plan.laser && !this.plan.attack && !this.plan.breach && !this.plan.waypoint && !this.plan.recon && !this.plan.trace) valid = false;   // the goal got explored on the way: pick the next one
         if (this.plan.pickup && !this.plan.pickup.active) valid = false;
         if (this.plan.waypoint && !g.waypoint) valid = false;
         for (let _i21 = 0, _a21 = this.plan.tiles; _i21 < _a21.length; _i21++) { const i = _a21[_i21]; if (!this.flyable(X[i]) || (haz && haz[i])) { valid = false; break; }
@@ -692,6 +741,9 @@ export class Autopilot {
     if (P.k >= wps.length) {
       this.plan = null;
       if (P.waypoint) { this.wpArrived(); return this.fire(dt, this.mk(0, 0, 0)); }
+      if (P.recon) { this.reconPhase = 1; this.reconAcc = 0; this.reconLast = t.yaw; this.why = 'RECON: SWEEPING FOR THE SHOOTER'; return this.fire(dt, this.mk(0, 0, 0)); }
+      if (P.trace && P.approach) { this.replanT = 0; this.why = 'LASER TRACE: MAPPING TOWARD THE END'; return this.fire(dt, this.mk(0, 0, 0)); }
+      if (P.trace) { this.trSweepT = TUNE.traceSweep; this.trAcc = 0; this.trLast = t.yaw; this.why = 'LASER TRACE: LOOKING FOR THE SWITCH'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.laser) { this.boxWait = { t: 0 }; this.why = 'SHOOTING A LASER SWITCH BOX'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.pickup && P.pickup.type === 'DOCK') { this.dockHold = { pk: P.pickup, t: 0 }; this.why = 'RECHARGING AT A FUEL DOCK'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.pickup) { this.pickTried.add(P.pickup); this.mission = 'EXPLORE'; this.replanT = 0; return this.fire(dt, this.mk(0, 0, 0)); }
@@ -818,8 +870,10 @@ export class Autopilot {
     else if (cur === 'PICKUP' && this.pickEnergy && this.pickObj && this.pickObj.active && this.needFuel(t)) { next = 'PICKUP'; obj = this.pickObj; energy = true; }
     else if (this.needFuel(t) && this._findPickup(true)) { next = 'PICKUP'; obj = C.obj; energy = true; }                                 // emergency: fuel
     else if (g.waypoint && !(this.wpBlockT > t.time)) next = 'WAYPOINT';                                                                  // the pilot's map waypoint beats every task below
+    else if (this.reconOn && A.reconOnHit) next = 'RECON';                                                                                 // fired on by an unseen unit: go and look
     else if (W[1] > 0 && cur === 'LASER_SWITCH' && this._boxLive(this.boxLaser)) { next = cur; obj = this.boxLaser; }
     else if (W[1] > 0 && this._findLaserBox(true, null) >= 0) { next = 'LASER_SWITCH'; obj = C.obj; }                                       // a box in sight now goes first, even before exploring
+    else if (A.traceLaser && W[1] > 0 && this._findLaserTrace()) { next = 'LASER_TRACE'; obj = this.trLaser; }                            // a beam without its box: follow it to an end
     else {
       // the task weights (Autopilot Settings) order the tiers: score = default rank + spread * (weight - 1); weight 0 skips a tier.
       // At the default weights this is the strict ladder 1 EXPLORE, 2 LASER_SWITCH, 3 ENGAGE, 4 CLEAR_BARREL, 5 PICKUP, 6 BREACH, 7 HUNT.
@@ -861,7 +915,7 @@ export class Autopilot {
         }
       }
     }
-    const prevObj = cur === 'PICKUP' ? this.pickObj : (cur === 'LASER_SWITCH' ? this.boxLaser : ((cur === 'ENGAGE' || cur === 'CLEAR_BARREL') && this.engT ? this.engT.tu : (cur === 'BREACH' && this.breachT ? this.breachT.bw : null)));
+    const prevObj = cur === 'LASER_TRACE' ? this.trLaser : cur === 'PICKUP' ? this.pickObj : (cur === 'LASER_SWITCH' ? this.boxLaser : ((cur === 'ENGAGE' || cur === 'CLEAR_BARREL') && this.engT ? this.engT.tu : (cur === 'BREACH' && this.breachT ? this.breachT.bw : null)));
     if (next === cur && obj === prevObj) return;
     if (next !== cur || (next === 'PICKUP' && energy !== this.pickEnergy)) g.pushFeed(this._missionMsg(next, kind, obj, energy), 'cyan');
     if (next === 'PICKUP') { this.pickObj = obj; this.pickEnergy = energy; }
@@ -944,6 +998,151 @@ export class Autopilot {
     g.clearWaypoint(true);
     this._wpSeq = g.waypointSeq; this.wpBlockT = 0;
     this.mission = 'EXPLORE'; this.plan = null; this.replanT = 0; this._decT = 0; this.why = 'WAYPOINT REACHED';
+  }
+
+  // ---- hit-origin recon. Called by the game when a defense unit fires at the rocket (sim step, deterministic).
+  onIncomingFire(obj, x, y, z) {
+    const g = this.g, m = g.missile, A = g.autoPrefs;
+    if (!this.active || !m.auto || !obj) return;
+    const now = g.gameClock;
+    if (obj !== this.incObj || now - this.incT0 > TUNE.coverWindow) { this.incObj = obj; this.incT0 = now; this.incN = 0; }   // sustained-fire counter (cover peek)
+    this.incN++;
+    if (!A.reconOnHit || this.reconOn || !obj.active || this._engaging(obj)) return;   // already being engaged / locked: fire control has it
+    this.reconOn = true; this.reconObj = obj; this.reconX = x; this.reconY = y; this.reconZ = z;
+    this.reconTimer = A.reconSec; this.reconPhase = 0; this.reconTravelT = 0; this._decT = 0;
+  }
+
+  _engaging(obj) {
+    const F = this.fc, g = this.g;
+    return !!((F && F.tgt && F.tgt.obj === obj) || (this.engT && this.engT.tu === obj) || (g.manualTargetLock && g.lockedEnemy && g.lockedEnemy.ref === obj));
+  }
+
+  _nearTile(i, goal, r) {
+    if (goal < 0) return false;
+    const G = GRID_SIZE, GG = G * G;
+    if (((i / GG) | 0) !== ((goal / GG) | 0)) return false;
+    const a = i % GG, b = goal % GG;
+    return Math.abs((a % G) - (b % G)) <= r && Math.abs(((a / G) | 0) - ((b / G) | 0)) <= r;
+  }
+
+  _reconEnd(msg) {
+    this.reconOn = false; this.reconObj = null; this.reconPhase = 0;
+    if (this.mission === 'RECON') { this.mission = 'EXPLORE'; this.plan = null; this.replanT = 0; this._decT = 0; }
+    this.g.pushFeed(msg, 'cyan'); this.why = msg.replace('AUTOPILOT: ', '');
+  }
+
+  newReconPlan() {
+    const g = this.g, t = this.t, G = GRID_SIZE, GG = G * G;
+    if (t.node < 0) { this.plan = null; this.replanT = 0.5; this.why = 'NO POSITION FIX'; return; }
+    const gx = worldToGridX(this.reconX), gz = worldToGridZ(this.reconZ);
+    if (gx < 0 || gz < 0 || gx >= G || gz >= G) { this._reconEnd('AUTOPILOT: RECON — SHOOTER OUT OF REACH'); return; }
+    this._reconGoal = ((t.node / GG) | 0) * GG + gz * G + gx;
+    let end = this.pathGoal(t.node, this._goalRecon, TUNE.reconMaxCost);
+    if (end < 0) {                                                       // not mapped there yet: the reachable tile nearest to the shooter
+      const dist = this._S.dist, N = dist.length, f = ((this._reconGoal / GG) | 0);
+      let ba = Infinity;
+      for (let i = 0; i < N; i++) {
+        if (dist[i] === Infinity || ((i / GG) | 0) !== f) continue;
+        const c = i % GG, a = Math.hypot((c % G) - gx, ((c / G) | 0) - gz);
+        if (a < ba) { ba = a; end = i; }
+      }
+      if (end < 0 || ba > 6) { this._reconEnd('AUTOPILOT: RECON — NO ROUTE TO THE SHOOTER'); return; }
+      this._reconGoal = end;                                             // aim the route at that tile
+      end = this.pathGoal(t.node, this._goalRecon, TUNE.reconMaxCost);
+      if (end < 0) { this._reconEnd('AUTOPILOT: RECON — NO ROUTE TO THE SHOOTER'); return; }
+    }
+    const tiles = this.tilesTo(end, t.node);
+    if (!tiles.length) { this.plan = null; this.reconPhase = 1; this.reconAcc = 0; this.reconLast = t.yaw; return; }
+    this.plan = { goal: end, tiles, wps: this.smooth(tiles), k: 0, t0: t.time, alt0: t.y, recon: true };
+    g.xroute = tiles.slice(); this.why = 'RECON: ROUTE TO THE SHOOTER';
+  }
+
+  // Cover peek: the nearest flyable tile (within coverRadius) whose centre has no line of sight to the shooter. Fills coverX / coverZ.
+  _findCover(obj) {
+    const g = this.g, t = this.t, X = g.xgrid, G = GRID_SIZE, GG = G * G;
+    if (!X || t.node < 0) return false;
+    const f0 = ((t.node / GG) | 0) * GG, c = t.node % GG, x0 = c % G, z0 = (c / G) | 0, R = TUNE.coverRadius;
+    const sy = obj.pos.y + (obj.groundY !== undefined ? 1.2 : 0);
+    let best = Infinity;
+    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+      if (!dx && !dz) continue;
+      const x = x0 + dx, z = z0 + dz;
+      if (x < 0 || z < 0 || x >= G || z >= G || !this.flyable(X[f0 + z * G + x])) continue;
+      const wx = gridToWorldX(x), wz = gridToWorldZ(z);
+      const d = Math.hypot(wx - t.x, wz - t.z) / 3 + Math.abs(wrapAngle(Math.atan2(-(wx - t.x), -(wz - t.z)) - t.yaw)) / 2.7;   // travel time: fly + turn
+      if (d >= best || g.los3(wx, t.y, wz, obj.pos.x, sy, obj.pos.z)) continue;
+      best = d; this.coverX = wx; this.coverZ = wz;
+    }
+    return best < Infinity;
+  }
+
+  // ---- laser barrier edge-follow: a live beam that has been seen while its switch box never was. Keeps the current one while valid.
+  _findLaserTrace() {
+    const g = this.g, t = this.t, L = this.trLaser;
+    if (L && !L.disabled && !L._apKnown && !this.trDone.has(L)) return true;
+    this.trLaser = null; this.trSweepT = 0;
+    let best = null, bd = Infinity;
+    for (let i = 0; i < g.lasers.length; i++) {
+      const l = g.lasers[i];
+      if (l.disabled || !l.thermalVis || l._apKnown || !l.lockRef || !l.lockRef.active || this.trDone.has(l)) continue;
+      const d = Math.abs(t.z - l.z) + Math.abs(t.x - Math.max(l.xMin, Math.min(l.xMax, t.x)));
+      if (d < bd) { bd = d; best = l; }
+    }
+    if (!best) return false;
+    this.trLaser = best; this.trTried = 0; this.trSide = t.z < best.z ? -1 : 1; this.trA1 = Infinity; this.trA2 = Infinity;
+    return true;
+  }
+
+  _traceEnd(L, msg) {
+    if (L) this.trDone.add(L);
+    this.trLaser = null; this.trSweepT = 0;
+    if (this.mission === 'LASER_TRACE') { this.mission = 'EXPLORE'; this.plan = null; this.replanT = 0; this._decT = 0; }
+    if (msg) this.g.pushFeed(msg, 'amber');
+  }
+
+  // Route to the nearer (by route cost) untried end of the barrier, on the rocket's side of the beam.
+  newTracePlan() {
+    const g = this.g, t = this.t, L = this.trLaser, G = GRID_SIZE, GG = G * G;
+    if (!L || L.disabled || L._apKnown) { this._traceEnd(null, null); return; }
+    if (t.node < 0) { this.plan = null; this.replanT = 0.5; this.why = 'NO POSITION FIX'; return; }
+    const f0 = ((t.node / GG) | 0) * GG, zW = L.z + this.trSide * TUNE.traceOff;
+    let bestEnd = -1, bestCost = Infinity, bestK = 0;
+    for (let k = 1; k <= 2; k++) {
+      if (this.trTried & k) continue;
+      const xW = k === 1 ? L.xMin + CELL_SIZE * 0.5 : L.xMax - CELL_SIZE * 0.5, gx = worldToGridX(xW), gz = worldToGridZ(zW);
+      if (gx < 0 || gz < 0 || gx >= G || gz >= G) { this.trTried |= k; continue; }
+      this._trGoal = f0 + gz * G + gx;
+      let end = this.pathGoal(t.node, this._goalTr, TUNE.traceMaxCost), cost = end >= 0 ? this._S.dist[end] : Infinity;
+      if (end < 0) {
+        // that end is not mapped yet: head for the reachable tile nearest to it (the lidar maps more on the way); give the end up
+        // only when that gets no closer than last time
+        const dist = this._S.dist, N = dist.length;
+        let ba = Infinity;
+        for (let i = 0; i < N; i++) {
+          if (dist[i] === Infinity || ((i / GG) | 0) !== ((this._trGoal / GG) | 0)) continue;
+          const c = i % GG, dx = (c % G) - gx, dz = ((c / G) | 0) - gz, a = Math.hypot(dx, dz);
+          if (a < ba || (a === ba && dist[i] < cost)) { ba = a; end = i; cost = dist[i]; }
+        }
+        const prev = k === 1 ? this.trA1 : this.trA2;
+        if (end < 0 || ba >= prev - 0.5) { this.trTried |= k; continue; }
+        if (k === 1) this.trA1 = ba; else this.trA2 = ba;
+        cost += ba * 4;                                                  // a mapped end is preferred over an approach
+        if (cost < bestCost) { bestCost = cost; bestEnd = end; bestK = -k; }
+        continue;
+      }
+      if (cost < bestCost) { bestCost = cost; bestEnd = end; bestK = k; }
+    }
+    if (bestEnd < 0) { this._traceEnd(L, 'AUTOPILOT: LASER BARRIER ENDS OUT OF REACH'); return; }
+    const approach = bestK < 0; bestK = Math.abs(bestK);
+    if (!approach) this.trTried |= bestK;                                 // a mapped end is visited once; an approach may be repeated while it gains ground
+    this.trEnd = bestK;
+    // rebuild the winning route (the scratch holds the last search)
+    this._trGoal = bestEnd; const end = this.pathGoal(t.node, this._goalTr, TUNE.traceMaxCost);
+    const tiles = end >= 0 ? this.tilesTo(end, t.node) : null;
+    if (!tiles) { this._traceEnd(L, null); return; }
+    if (!tiles.length) { this.plan = null; this.trSweepT = TUNE.traceSweep; this.trAcc = 0; this.trLast = t.yaw; return; }
+    this.plan = { goal: end, tiles, wps: this.smooth(tiles), k: 0, t0: t.time, alt0: t.y, trace: true, approach };
+    g.xroute = tiles.slice(); this.why = (bestK === 1 ? 'LASER TRACE: TO THE LEFT END' : 'LASER TRACE: TO THE RIGHT END') + (approach ? ' (MAPPING)' : '');
   }
 
   newPickupPlan() {
@@ -1187,6 +1386,7 @@ export class Autopilot {
       if ((this.ignoreUntil.get(k.obj) || 0) > t.time) continue;
       if (k.kind === 'BARREL') {
         if (this.mission !== 'CLEAR_BARREL' || goalObj !== k.obj) continue;
+        if (g.autoPrefs.saveAmmo && g.gunAmmo <= TUNE.ammoReserve) continue;   // smart reserve: the last rounds are for defenses and boxes
         this._barrelCluster(k.obj);
         if (!this._clusterClear(t.x, t.y, t.z, this._barrelSafeDist())) continue;
       } else if (k.kind !== 'CIWS' && !k.threat && g.gunAmmo <= TUNE.reserveRounds) continue;      // keep a few rounds for threats
@@ -1458,6 +1658,8 @@ export class Autopilot {
 
   _missionMsg(m, kind, obj, energy) {
     if (m === 'WAYPOINT') return 'AUTOPILOT: FLYING TO THE MAP WAYPOINT';
+    if (m === 'RECON') return 'AUTOPILOT: TAKING FIRE — RECON TO THE SHOOTER';
+    if (m === 'LASER_TRACE') return 'AUTOPILOT: FOLLOWING A LASER BARRIER TO ITS SWITCH';
     if (m === 'HUNT') return 'AUTOPILOT: HUNTING THE PRIMARY TARGETS (LOCK-ON)';
     if (m === 'PICKUP') return energy ? 'AUTOPILOT: FUEL LOW — HEADING FOR A RECHARGE DOCK' : `AUTOPILOT: PICKING UP ${obj.type}`;
     if (m === 'LASER_SWITCH') return 'AUTOPILOT: SHUTTING DOWN A LASER GRID';
@@ -1623,7 +1825,7 @@ export class Autopilot {
       for (let k = 0; k < this.knownList.length; k++) { const o = this.knownList[k]; if (o.active && !((ig.get(o) || 0) > now)) this._addAttackSpots('CIWS', o); }
       for (let k = 0; k < this.knownSentries.length; k++) { const o = this.knownSentries[k]; if (o.active && !o.dying && !((ig.get(o) || 0) > now)) this._addAttackSpots('SENTRY', o); }
     } else {
-      if (g.gunAmmo <= TUNE.reserveRounds) return false;                 // rounds are kept for threats
+      if (g.gunAmmo <= (g.autoPrefs.saveAmmo ? TUNE.ammoReserve : TUNE.reserveRounds)) return false;   // rounds are kept for threats (smart reserve: the last 10)
       for (let k = 0; k < this.knownBarrels.length; k++) { const o = this.knownBarrels[k]; if (o.active && !((ig.get(o) || 0) > now)) this._addAttackSpots('BARREL', o); }
     }
     if (!goals.size) return false;

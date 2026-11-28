@@ -297,7 +297,7 @@ export const uiMethods = {
     });
     root.querySelectorAll('[data-ap-val]').forEach((el) => {
       const k = el.dataset.apVal, v = A[k];
-      el.textContent = k.charAt(0) === 'w' ? (v <= 0 ? 'OFF' : v.toFixed(1) + 'x') : (k === 'refuelPct' || k === 'speedCapPct' ? v + '%' : '');
+      el.textContent = k.charAt(0) === 'w' ? (v <= 0 ? 'OFF' : v.toFixed(1) + 'x') : (k === 'refuelPct' || k === 'speedCapPct' ? v + '%' : (k === 'reconSec' ? v + 's' : ''));
     });
   },
 

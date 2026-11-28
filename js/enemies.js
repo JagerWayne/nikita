@@ -362,6 +362,7 @@ export const enemiesMethods = {
           tu.fireCooldown = ciwsCooldown;
           this.hostileAim(tu.pos, this.missile.pos, _v1, false).multiplyScalar(ciwsBoltSpeed);
           this.vfx.spawnTracer(tu.pos, _v1);
+          if (this.pilot) this.pilot.onIncomingFire(tu, tu.pos.x, tu.pos.y, tu.pos.z);   // the autopilot learns where the round came from
           this.vfx.spawnLightFlash(tu.pos, 0xff3322, 5, 0.06);
           this.audio.playGunshot();
         }
@@ -519,6 +520,7 @@ export const enemiesMethods = {
           _v7.set(s.pos.x, s.pos.y + 1.45, s.pos.z);
           this.hostileAim(_v7, m.pos, _v8, true).multiplyScalar(sentryBoltSpeed);
           this.vfx.spawnTracer(_v7, _v8);
+          if (this.pilot) this.pilot.onIncomingFire(s, s.pos.x, s.pos.y + 1.2, s.pos.z);
           this.vfx.spawnLightFlash(_v7, 0xff4422, 4.5, 0.05);
           this.audio.playGunshot();
         }

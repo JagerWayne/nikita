@@ -183,7 +183,12 @@ export const AUTO_PREF_DEFS = Object.freeze({
   opportunistic: { def: false },    // clear secondary targets close to the exploration route
   autoRefuel:    { def: true },     // visit recharge docks when fuel is low
   refuelPct:   { min: 15, max: 60, step: 1, def: 15 },    // fuel % under which a seen dock is visited (on top of the range-based reserve)
-  speedCapPct: { min: 50, max: 100, step: 5, def: 100 }   // autonomous flight never commands more than this share of the top speed
+  speedCapPct: { min: 50, max: 100, step: 5, def: 100 },  // autonomous flight never commands more than this share of the top speed
+  reconOnHit:  { def: true },       // fired on by a unit it is not engaging: fly to the shooter's position and sweep for it
+  reconSec:    { min: 2, max: 10, step: 1, def: 4 },      // seconds of 360 sweep at the shooter's position before giving up
+  traceLaser:  { def: true },       // a laser barrier seen without its switch box: follow it to the nearest end to find the box
+  coverPeek:   { def: true },       // sustained fire from the unit being engaged: duck behind the nearest corner for ~1.2 s
+  saveAmmo:    { def: true }        // keep the last 10 rounds for defense units and laser boxes (no barrel clearing)
 });
 export const AUTO_PRESETS = Object.freeze({
   BALANCED: {},
@@ -228,6 +233,10 @@ export const AUTOPILOT_TUNING = Object.freeze({
   lookBase: 2, lookPerSpeed: 0.6, lookMin: 2.5, lookMax: 9,   // look-ahead distance = clamp(base + perSpeed * speed)
   oppMaxCost: 14,                               // opportunistic clearing: a secondary target is taken on the way only if its route costs at most this (tiles)
   tierSpread: 6,                                // priority score of a task = its default rank (7 explore .. 1 hunt) + spread * (weight - 1)
+  reconTravelMax: 15, reconMaxCost: 120, reconNear: 1,   // recon: give up the flight after 15 s or 120 route tiles; stop within 1 tile of the shooter
+  traceMaxCost: 220, traceSweep: 3.5, traceOff: 3,      // laser trace: route cost cap, sweep at each end (s), stand-off from the beam line (m)
+  coverTime: 1.2, coverMax: 3.5, coverCool: 4, coverHits: 3, coverWindow: 2.5, coverRadius: 3,   // cover peek: hold once out of sight, longest duck, cooldown, rounds in the window that trigger it, search radius (tiles)
+  ammoReserve: 10,                              // smart ammo reserve: rounds kept for defense units and laser boxes
   wpRetry: 6,                                   // s before a custom map waypoint that had no route is tried again
   wpReach: 1.2, wpPassRange: 3, vertTol: 0.9, // waypoint reached / passed, height tolerance at a floor change
   roomMargin: 0.9,                            // keep this far from floor and ceiling

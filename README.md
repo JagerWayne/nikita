@@ -40,6 +40,14 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.0: autopilot tactics (new settings)
+
+New switches in Autopilot Settings, all on by default:
+- **Hit-origin recon.** Fired on by a unit it is not engaging, the autopilot flies to where the round came from (or as close as the map allows) and sweeps 360 degrees for the Recon sweep time (2 to 10 s, default 4 s). It shoots what it finds, or gives up cleanly and carries on.
+- **Laser barrier edge-follow.** A live laser barrier seen without its switch box: it follows the barrier to the nearer end (by route), mapping toward an end it cannot reach yet, sweeps there for the box, then tries the other end.
+- **Cover peek.** Under sustained fire from the unit it is engaging, it ducks toward the nearest tile out of that unit's sight, holds about 1.2 s once hidden (3.5 s at most), then re-engages.
+- **Smart ammo reserve.** The last 10 rounds are kept for defense units and laser boxes; barrels wait until it rearms.
+
 ## v3.4.0: autopilot reacts faster to defenses
 
 - **Brisker hover turns.** Hover yaw is about 50% faster and settles more firmly, so the nose stops on target instead of drifting past (player and autopilot).

@@ -268,6 +268,12 @@
     <label class="ap-row ap-tog"><span><b>Auto-refuel at recharge docks</b><small>route to a discovered dock when fuel runs low</small></span><input type="checkbox" data-ap="autoRefuel" checked /></label>
     <div class="ap-row"><label for="ap-refuelPct"><b>Low-fuel refuel threshold</b><small>a seen dock is visited below this fuel level</small></label><input type="range" id="ap-refuelPct" data-ap="refuelPct" min="15" max="60" step="1" value="15" /><output data-ap-val="refuelPct">15%</output></div>
     <div class="ap-row"><label for="ap-speedCapPct"><b>Cruise speed cap</b><small>top speed share used in autonomous flight</small></label><input type="range" id="ap-speedCapPct" data-ap="speedCapPct" min="50" max="100" step="5" value="100" /><output data-ap-val="speedCapPct">100%</output></div>
+    <div class="ap-sec">TACTICS</div>
+    <label class="ap-row ap-tog"><span><b>Hit-origin recon</b><small>fired on by an unseen unit: fly to the shooter and sweep for it</small></span><input type="checkbox" data-ap="reconOnHit" checked /></label>
+    <div class="ap-row"><label for="ap-reconSec"><b>Recon sweep time</b><small>how long to search at the shooter's position</small></label><input type="range" id="ap-reconSec" data-ap="reconSec" min="2" max="10" step="1" value="4" /><output data-ap-val="reconSec">4s</output></div>
+    <label class="ap-row ap-tog"><span><b>Laser barrier edge-follow</b><small>follow a beam to its nearest end to find the hidden switch box</small></span><input type="checkbox" data-ap="traceLaser" checked /></label>
+    <label class="ap-row ap-tog"><span><b>Cover peek</b><small>under sustained fire, duck behind the nearest corner for a moment</small></span><input type="checkbox" data-ap="coverPeek" checked /></label>
+    <label class="ap-row ap-tog"><span><b>Smart ammo reserve</b><small>keep the last 10 rounds for defenses and laser boxes</small></span><input type="checkbox" data-ap="saveAmmo" checked /></label>
     <div class="ap-sec">PRESETS</div>
     <div class="btn-row">
       <button type="button" class="tac-btn" data-ap-preset="BALANCED">BALANCED</button>
