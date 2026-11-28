@@ -40,6 +40,12 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.8: flight log you can copy or save
+
+- A 250-line telemetry log runs all the time: every 0.5 s of autopilot flight (time, sector and seed, position, speed, heading, fuel, hull, pilot task and sub-state, fire state), plus state changes, pilot task and target changes, laser gate steps, locks and give-ups, and hull hits. The oldest lines are overwritten; a new sector starts a fresh log.
+- Pause menu: COPY LOG (250) copies it to the clipboard, SAVE .TXT downloads `nikita-log-<seed>-sec<level>.txt` (use it where the clipboard is blocked). The same two buttons sit under the Autopilot Debug read-out.
+- The log only reads the game: the same seed plays out identically, at 60 Hz and 120 Hz, with or without it.
+
 ## v3.5.7: debug read-out hides behind menus, laser gates stop stalling
 
 - The Autopilot Debug read-out (Dev Override) now sits below every menu: it is hidden while the game is paused or any modal (pause, autopilot settings, upgrade bay, briefing, results) is open, and returns on resume. It no longer covers the checkboxes and sliders.

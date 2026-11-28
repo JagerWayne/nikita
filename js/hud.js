@@ -1,6 +1,6 @@
 /* Canvas HUD and soliton radar rendering for NikitaGame. */
 import {
-  CELL_SIZE, DECOY_LIFE, GLIDE, GRID_SIZE, GUN_SPEED, HOVER_SPEED_MAX, PROBE_RANGE, SENTRY_VISION, SPEED_MODES, XMAP_COLORS
+  CELL_SIZE, DECOY_LIFE, GLIDE, GRID_SIZE, GUN_SPEED, HOVER_SPEED_MAX, LOG_EVERY_STEPS, LOG_LINES, PROBE_RANGE, SENTRY_VISION, SPEED_MODES, XMAP_COLORS
 } from './constants.js';
 import { _v1, _v2, gridToWorldX, gridToWorldZ } from './math.js';
 
@@ -734,10 +734,51 @@ export const hudMethods = {
 
   // Autopilot flying: the speed lever and the stick show what it commands (render path, visual only: reads pilot._prevCmd
   // and missile.autoSpeed, writes nothing the simulation reads). Both turn cyan; manual control takes over as before.
+  /* ---- Telemetry log: a LOG_LINES ring buffer of compact one-line entries (oldest overwritten). Everything here only reads game state: it never
+     writes simulation state or draws random numbers. Times are mission-clock seconds. Lines are built only on an event or every LOG_EVERY_STEPS. ---- */
+  logPush(line) {
+    this._logLines[this._logHead] = line;
+    this._logHead = (this._logHead + 1) % LOG_LINES;
+    if (this._logCount < LOG_LINES) this._logCount++;
+  },
+
+  logEvent(tag, text) { this.logPush(`t=${this.missionTime.toFixed(1)}s #${tag} ${text}`); },
+
+  logReset() {
+    for (let i = 0; i < LOG_LINES; i++) this._logLines[i] = '';
+    this._logHead = 0; this._logCount = 0; this._logStep = 0; this._logState = this.state; this._logHull = this.missile ? this.missile.hull : 100;
+    this.logPush(`t=0.0s #SECTOR SEC${String(this.level).padStart(2, '0')}:${this.seedStr} START`);
+  },
+
+  // once per fixed step: state changes, hull hits, and a sample every LOG_EVERY_STEPS while the autopilot flies
+  logTick() {
+    const m = this.missile, P = this.pilot;
+    if (this.state !== this._logState) { this.logEvent('STATE', `${this._logState}>${this.state}`); this._logState = this.state; }
+    if (m.hull !== this._logHull) { if (m.hull < this._logHull) this.logEvent('HIT', `HULL ${Math.round(this._logHull)}>${Math.round(m.hull)} AT(${m.pos.x.toFixed(1)},${m.pos.y.toFixed(1)},${m.pos.z.toFixed(1)})`); this._logHull = m.hull; }
+    if (this.state === 'PLAYING' && m.auto && P && P.active && P.t) {
+      if (++this._logStep >= LOG_EVERY_STEPS) { this._logStep = 0; this.logPush(this.logSample(m, P)); }
+    } else this._logStep = 0;
+  },
+
+  logSample(m, P) {
+    const G = P.gate, sh = P.shot;
+    const sub = G ? (G.phase === 'GO' ? '(GATE_GO)' : (G.waitT > 0 ? '(GATE_WAIT)' : '(GATE_APPROACH)')) : (P.boxWait ? '(BOX_WAIT)' : (P.scan ? '(SCAN)' : (P.engT && P.engT.atSpot ? '(AT_SPOT)' : (P.dockHold ? '(DOCK)' : ''))));
+    const fire = sh ? `${sh.kind} ${Math.round(sh.d)}m${this.gunHeld ? ' FIRING' : ''}` : (this.gunHeld ? 'GUN' : 'NONE');
+    return `t=${this.missionTime.toFixed(1)}s SEC${String(this.level).padStart(2, '0')}:${this.seedStr} POS(${m.pos.x.toFixed(1)},${m.pos.y.toFixed(1)},${m.pos.z.toFixed(1)}) SPD=${m.currentSpeed.toFixed(1)} HDG=${Math.round(P.t.heading)} FUEL=${Math.round(P.t.fuel)}% HULL=${Math.round(m.hull)} PILOT=${P.mission}${sub} FIRE=${fire}`;
+  },
+
+  // header + the buffered lines, oldest first
+  logText() {
+    const n = this._logCount, start = (this._logHead - n + LOG_LINES) % LOG_LINES;
+    let out = `NIKITA v${window.APP_VERSION || '?'} | SEC ${this.level} | SEED ${this.seedStr} | LINES ${n}/${LOG_LINES}`;
+    for (let i = 0; i < n; i++) out += '\n' + this._logLines[(start + i) % LOG_LINES];
+    return out;
+  },
+
   // Autopilot debug read-out (Dev Override): shown only while the flight HUD is up, the game is running and no modal is open; back on
   // resume. Visual only: it touches the DOM, never the simulation. The display style is written only when the answer changes.
   syncApDebugUI() {
-    const E = this._apdEl || (this._apdEl = { el: document.getElementById('ap-debug'), hud: document.getElementById('hud-layer'), shown: false, modals: ['pause-modal', 'autopilot-modal', 'upgrade-modal', 'briefing-modal', 'clear-modal', 'fail-modal', 'nk-share'].map((id) => document.getElementById(id)) });
+    const E = this._apdEl || (this._apdEl = { el: document.getElementById('ap-debug-box'), hud: document.getElementById('hud-layer'), shown: false, modals: ['pause-modal', 'autopilot-modal', 'upgrade-modal', 'briefing-modal', 'clear-modal', 'fail-modal', 'nk-share'].map((id) => document.getElementById(id)) });
     if (!E.el) return;
     let want = !!(this.cfg.apDebug && !this.paused && E.hud && E.hud.style.display === 'block');
     for (let i = 0; want && i < E.modals.length; i++) { const m = E.modals[i]; if (m && m.style.display && m.style.display !== 'none') want = false; }

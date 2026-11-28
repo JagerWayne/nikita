@@ -507,7 +507,7 @@ export class Autopilot {
       for (let n = P.k; n < Math.min(P.wps.length, P.k + 2); n++) {
         const gi = P.wps[n].gate; if (!gi) continue;
         const l = g.lasers[gi - 1]; if (!l || l.disabled) continue;
-        if (Math.abs(t.z - l.z) < 10) { const gt = this._gateObj; gt.l = l; gt.wp = n; gt.side = Math.sign(t.z - l.z) || 1; gt.phase = 'APPROACH'; gt.t0 = t.time; gt.waitT = 0; this.gate = gt; break; }
+        if (Math.abs(t.z - l.z) < 10) { const gt = this._gateObj; gt.l = l; gt.wp = n; gt.side = Math.sign(t.z - l.z) || 1; gt.phase = 'APPROACH'; gt.t0 = t.time; gt.waitT = 0; this.gate = gt; g.logEvent('GATE', `START LASER ${gi} DZ=${Math.abs(t.z - l.z).toFixed(1)}`); break; }
       }
       if (!this.gate) return null;
     }
@@ -538,7 +538,7 @@ export class Autopilot {
       let best = null;                                                     // the safe speed nearest to the current one (smooth), preferring faster
       for (let v = vMax; v >= 1.5; v -= 0.5) if (this._gateGood(l, dz, ready, yc, cx, v) && (best === null || Math.abs(v - t.speed) < Math.abs(best - t.speed) - 0.01)) best = v;
       if (best !== null) {
-        if (dz < 2.2) { G0.phase = 'GO'; G0.v = best; G0.waitT = 0; }
+        if (dz < 2.2) { G0.phase = 'GO'; G0.v = best; g.logEvent('GATE', `GO V=${best.toFixed(1)} WAITED=${G0.waitT.toFixed(1)}s`); G0.waitT = 0; }
         this.why = dz < 2.2 ? 'LASER GATE: CROSSING' : 'LASER GATE: TIMING THE GAP';
         return this.mk(yaw, climb, best);
       }
@@ -552,6 +552,7 @@ export class Autopilot {
   // A gate that will not open or cannot be crossed: avoid that grid for a while and plan again (another route, or the mission falls through
   // to the next task: a LASER_SWITCH whose only way is this grid is marked out of reach by newLaserPlan).
   _gateAbort(l, climb) {
+    this.g.logEvent('GATE', `ABORT WAIT=${this.gate ? this.gate.waitT.toFixed(1) : '?'}s`);
     this.gateBlock.set(l, this.t.time + TUNE.gateBlockFor); this._hz = null; this.gate = null; this.plan = null; this.replanT = 0; this.why = 'LASER GATE: TRYING ANOTHER WAY';
     return this.mk(0, climb, 0);
   }
@@ -925,7 +926,7 @@ export class Autopilot {
     }
     const prevObj = cur === 'LASER_TRACE' ? this.trLaser : cur === 'PICKUP' ? this.pickObj : (cur === 'LASER_SWITCH' ? this.boxLaser : ((cur === 'ENGAGE' || cur === 'CLEAR_BARREL') && this.engT ? this.engT.tu : (cur === 'BREACH' && this.breachT ? this.breachT.bw : null)));
     if (next === cur && obj === prevObj) return;
-    if (next !== cur || (next === 'PICKUP' && energy !== this.pickEnergy)) g.pushFeed(this._missionMsg(next, kind, obj, energy), 'cyan');
+    if (next !== cur || (next === 'PICKUP' && energy !== this.pickEnergy)) { g.pushFeed(this._missionMsg(next, kind, obj, energy), 'cyan'); g.logEvent('PILOT', next === cur ? next + ' RETARGET' : `${cur}>${next}${kind ? ' ' + kind : ''}`); }
     if (next === 'PICKUP') { this.pickObj = obj; this.pickEnergy = energy; }
     else if (next === 'LASER_SWITCH') { this.boxLaser = obj; this.boxGoal = obj; this.boxWait = null; }
     else if (next === 'ENGAGE' || next === 'CLEAR_BARREL') this.engT = { tu: obj, kind, t0: t.time, atSpot: false, spotT: 0 };
@@ -1418,7 +1419,7 @@ export class Autopilot {
       if (Math.hypot(blk.pos.x - t.x, blk.pos.y - t.y, blk.pos.z - t.z) < safe || !this._clusterClear(t.x, t.y, t.z, safe)) blocked = true;
       else if (bt && bt.seen >= TUNE.lockFramesMin && bt.d <= FIRE_SPEC.BARREL.range && !((this.ignoreUntil.get(blk) || 0) > t.time)) best = bt;
     }
-    if (F.tgt !== best) { F.tgt = best; F.since = t.time; F.burst = 0; F.pause = 0; F.prevErr = 9; F.centered = false; F.fired = 0; F.prevD = best.d; }
+    if (F.tgt !== best) { g.logEvent('LOCK', `${best.kind} ${Math.round(best.d)}m`); F.tgt = best; F.since = t.time; F.burst = 0; F.pause = 0; F.prevErr = 9; F.centered = false; F.fired = 0; F.prevD = best.d; }
     const sp = FIRE_SPEC[best.kind], isBox = best.kind === 'LASER BOX';
     // lead: bullet time of flight at 120 m/s plus our own speed; aim at where a moving sentry will be
     const tof = best.d / (GUN_SPEED + t.speed);
@@ -1435,7 +1436,7 @@ export class Autopilot {
     // has not fired a single round within giveUpAfter is dropped however it moves, so the pilot never sits in a lock that cannot fire.
     if ((best.d > aimRange && F.prevD - best.d > TUNE.closeRate * dt) || (F.fired > 0 && vertMiss > TUNE.giveUpClimbMiss && Math.abs(t.vSpeed) > TUNE.giveUpClimbSpeed)) F.since += dt;
     F.prevD = best.d;
-    if (t.time - F.since > TUNE.giveUpAfter) { this.ignoreUntil.set(best.obj, t.time + TUNE.ignoreFor); F.tgt = null; return out; }   // give up for ignoreFor s
+    if (t.time - F.since > TUNE.giveUpAfter) { g.logEvent('LOCK', `GIVE UP ${best.kind} FIRED=${F.fired}`); this.ignoreUntil.set(best.obj, t.time + TUNE.ignoreFor); F.tgt = null; return out; }   // give up for ignoreFor s
     // strict direct line of sight: from the rocket to the predicted aim point AND to the contact itself, and no barrel in the way. A contact
     // seen only through a wall (thermal / penetration sensors, _tv) is never shot at. A switch box sits flush in a wall: a clear line to
     // either its relay point or the lead point is enough.

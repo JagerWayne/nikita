@@ -168,6 +168,8 @@ export const SPEED_STEP = 0.5;
 export const CRUISE_THROTTLE = 0.378;
 export const UPG_MAX_LEVEL = 10;
 export const SAVE_KEY = 'nikita-save-v1';
+export const LOG_LINES = 250;         // telemetry log: the ring buffer holds this many lines (oldest overwritten)
+export const LOG_EVERY_STEPS = 30;    // telemetry log: one sample every 30 fixed steps (0.5 s) during autopilot flight
 /* Autopilot settings (the Autopilot Settings menu). Weights 0..2: 1.0 keeps a task at its default place in the ladder, 0 switches it off.
    The defaults are the autopilot as it always behaved. Corrupt saved values are clamped back into these ranges on load. */
 export const AUTO_PREFS_KEY = 'nikita.autoPrefs';

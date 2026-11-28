@@ -2,6 +2,43 @@
 import { CRUISE_THROTTLE, MAX_LEVELS, MAX_ROCKETS, MAX_TIERS, SAVE_KEY, sanitizeSeed } from './constants.js';
 
 export const uiMethods = {
+  /* ---- Telemetry log export (buffer: js/hud.js). Copy to the clipboard, or save a .txt where the clipboard is blocked. ---- */
+  flashLogBtn(btn, msg) {
+    if (!btn) return;
+    if (btn._lbl === undefined) btn._lbl = btn.textContent;
+    btn.textContent = msg;
+    clearTimeout(btn._lt);
+    btn._lt = setTimeout(() => { btn.textContent = btn._lbl; }, 1600);
+  },
+
+  copyLog(btn) {
+    const text = this.logText(), n = this._logCount;
+    const done = (ok) => this.flashLogBtn(btn, ok ? `COPIED ${n} LINES!` : 'COPY BLOCKED: USE SAVE .TXT');
+    const fallback = () => {
+      let ok = false;
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', ''); ta.className = 'log-clip';
+        document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch { ok = false; }
+      done(ok);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), fallback); else fallback();
+  },
+
+  saveLog(btn) {
+    try {
+      const url = URL.createObjectURL(new Blob([this.logText() + '\n'], { type: 'text/plain' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = `nikita-log-${this.seedStr}-sec${this.level}.txt`;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      this.flashLogBtn(btn, `SAVED ${this._logCount} LINES`);
+    } catch { this.flashLogBtn(btn, 'SAVE FAILED'); }
+  },
+
 
   // The upgrade screen is the 3D bay (js/hangar.js): it draws the modules, costs and levels; buyUpgrade() calls this after a purchase
   renderUpgrades() {

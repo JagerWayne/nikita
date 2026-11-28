@@ -433,10 +433,14 @@ button.daily-badge:hover, button.daily-badge:focus-visible { background: rgba(25
 #ov-warp-go { flex: 0 0 64px; }
 #ov-seed-apply, #ov-seed-rand { flex: 0 0 54px; }
 /* Autopilot debug read-out: above the flight HUD (z 10) but below every modal backdrop (z 20) and the full map (z 55), top-centre, clear of the bottom gauge cluster. js/hud.js (syncApDebugUI) also hides it while paused or a modal is open. */
+#ap-debug-box { position: fixed; left: 50%; transform: translateX(-50%); top: calc(max(10px, env(safe-area-inset-top)) + 70px); z-index: 15; max-width: min(560px, 70vw); pointer-events: none; }
 #ap-debug {
-  position: fixed; left: 50%; transform: translateX(-50%); top: calc(max(10px, env(safe-area-inset-top)) + 70px); z-index: 15;
-  margin: 0; padding: 6px 8px; max-width: min(560px, 70vw); font: 10px/1.35 monospace; color: #b7ffd9;
+  margin: 0; padding: 6px 8px; font: 10px/1.35 monospace; color: #b7ffd9;
   background: rgba(2, 10, 6, 0.82); border: 1px solid rgba(0, 255, 136, 0.45); border-radius: 4px; pointer-events: none; white-space: pre-wrap;
 }
 /* Update strip: lift it clear of FIRE and the event feed while the flight HUD is up */
 body:has(#hud-layer[style*="block"]) #nk-strip { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 56px); }
+/* Telemetry log buttons beside the debug read-out (taps allowed there) and the off-screen textarea behind the clipboard fallback */
+#ap-debug-tools { display: flex; gap: 6px; justify-content: center; margin-top: 4px; pointer-events: auto; }
+.tac-btn.mini { min-height: 24px; padding: 3px 8px; font-size: 9px; letter-spacing: 0.06em; }
+.log-clip { position: fixed; left: -9999px; top: 0; opacity: 0; }

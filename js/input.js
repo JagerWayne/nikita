@@ -945,6 +945,10 @@ export const inputMethods = {
       if (pauseOv) pauseOv.checked = false;
     });
     document.getElementById('ov-inf-fuel').addEventListener('change', (e) => this.cfg.infFuel = e.target.checked);
+    for (const id of ['btn-copy-log', 'btn-copy-log-dbg']) { const b = document.getElementById(id); if (b) b.addEventListener('click', () => this.copyLog(b)); }
+    for (const id of ['btn-save-log', 'btn-save-log-dbg']) { const b = document.getElementById(id); if (b) b.addEventListener('click', () => this.saveLog(b)); }
+    const dbgTools = document.getElementById('ap-debug-tools');
+    if (dbgTools) for (const ev of ['pointerdown', 'touchstart', 'mousedown']) dbgTools.addEventListener(ev, (e) => e.stopPropagation());   // taps on the log buttons never reach the flight controls
     document.getElementById('ov-apdebug').addEventListener('change', (e) => { this.cfg.apDebug = e.target.checked; this.syncApDebugUI(); });
     document.getElementById('ov-god-mode').addEventListener('change', (e) => this.cfg.godMode = e.target.checked);
     document.getElementById('ov-inf-boost').addEventListener('change', (e) => this.cfg.infBoost = e.target.checked);

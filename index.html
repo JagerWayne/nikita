@@ -177,6 +177,8 @@
       <button class="tac-btn amber" id="btn-pause-recenter">CENTER GYRO</button>
       <button class="tac-btn amber" id="btn-pause-fullscrn">FULLSCREEN</button>
       <button class="tac-btn amber" id="btn-pause-auto-prefs">AUTOPILOT</button>
+      <button class="tac-btn amber" type="button" id="btn-copy-log">COPY LOG (250)</button>
+      <button class="tac-btn amber" type="button" id="btn-save-log">SAVE .TXT</button>
       <button class="tac-btn amber" type="button" data-pwa-share="seed">SHARE SEED</button>
       <button class="tac-btn amber" id="btn-pause-restart">RESTART</button>
       <button class="tac-btn danger" id="btn-pause-menu">EXIT TO MENU</button>
@@ -229,7 +231,10 @@
 </div>
 
 <!-- Side-Mounted Soliton Top-Down Tactical Radar (20% Transparency) -->
-<pre id="ap-debug"></pre>
+<div id="ap-debug-box">
+  <pre id="ap-debug"></pre>
+  <div id="ap-debug-tools"><button type="button" class="tac-btn amber mini" id="btn-copy-log-dbg">COPY LOG (250)</button><button type="button" class="tac-btn amber mini" id="btn-save-log-dbg">SAVE .TXT</button></div>
+</div>
 <div id="radar-container">
   <div id="radar-header">
     <span>SOLITON 64x64</span>

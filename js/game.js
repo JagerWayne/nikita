@@ -6,7 +6,7 @@ import { Hangar } from './hangar.js';
 import { TitleView } from './titleview.js';
 import {
   CARRY_CAP, CRUISE_THROTTLE, DAILY_LEVEL, DECOYS_PER_SECTOR, isDailySeed, sanitizeSeed, FIXED_DT, GRID_SIZE, GUN_CAP_MIN, HEAR_MIN, MAX_LEVELS,
-  MAX_ROCKETS, MAX_SALVO, MAX_STEPS_PER_FRAME, POINTS_BONUS, POINTS_PER_PACKAGE, REWARD_BONUS
+  LOG_LINES, MAX_ROCKETS, MAX_SALVO, MAX_STEPS_PER_FRAME, POINTS_BONUS, POINTS_PER_PACKAGE, REWARD_BONUS
 } from './constants.js';
 import { _c1, mulberry32 } from './math.js';
 import { createProceduralTextures } from './textures.js';
@@ -122,6 +122,8 @@ export class NikitaGame {
     this.initWireTether();
     this.initAmbientMotes();
 
+    this._logLines = new Array(LOG_LINES).fill('');   // telemetry ring buffer (js/hud.js: logPush / logText): preallocated, never resized
+    this._logHead = 0; this._logCount = 0; this._logStep = 0; this._logState = ''; this._logHull = 100;
     this.state = 'BRIEFING';
     this.level = 1;
     this.difficultyTier = 1;
@@ -408,6 +410,7 @@ export class NikitaGame {
     this.updateFacilityObjects(effectiveDt);
     this.updatePickups(effectiveDt);
     this.autoPlayTick(effectiveDt);
+    this.logTick();              // telemetry log: reads state only, never changes it
     if (this.bullets) this.updateGun(effectiveDt);
     this.updateDecoys(effectiveDt);
     if (this.state === 'READY') this.updateReadyAim(effectiveDt);
@@ -645,6 +648,7 @@ export class NikitaGame {
     if (ovSeedEl) ovSeedEl.value = activeSeed;
     this.resetAllInputs();
     this.generateLevel(lvl, activeSeed);
+    this.logReset();
     this.enterReady();
     this.updateTouchControlsVisibility();
     if (this.difficultyTier > (this.lastStartedTier || 1)) {
