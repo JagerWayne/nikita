@@ -247,7 +247,7 @@ export const hudMethods = {
     }
 
     // 15° Auto-Highlighted Candidate / Active Homing Lock Reticle
-    if (m.active && this.lockedEnemy && this.lockedEnemy.ref && this.lockedEnemy.ref.active) {
+    if (m.active && this.lockedEnemy && this.lockedEnemy.ref && this.lockedEnemy.ref.active && this.contactRevealed(this.lockedEnemy.type, this.lockedEnemy.ref)) {   // never on an unrevealed sentry / turret
       const eRef = this.lockedEnemy.ref;
       _v2.set(eRef.pos.x, eRef.pos.y + this.lockedEnemy.aimY, eRef.pos.z);
       const dist = Math.round(_v2.distanceTo(m.pos));
@@ -329,7 +329,7 @@ export const hudMethods = {
   // than 0.5 m/s needs no lead, so no pip. Render path only, zero allocation (scratch vector from math.js).
   drawLeadPip(ctx, w, h, tsx, tsy, behind) {
     const m = this.missile, L = this.lockedEnemy, R = L && L.ref;
-    if (!R || !R.active || behind) return;
+    if (!R || !R.active || behind || !this.contactRevealed(L.type, R)) return;
     const vx = R.vx || 0, vy = R.vy || 0, vz = R.vz || 0;
     if (vx * vx + vy * vy + vz * vz < 0.25) return;
     const tx = R.pos.x, ty = R.pos.y + L.aimY, tz = R.pos.z;

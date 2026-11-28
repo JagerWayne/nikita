@@ -544,8 +544,9 @@ export const combatMethods = {
   /* ------------------------------------------------------------------------
      MISSILE 3-SPEED CONTROLLER, 15-DEGREE AUTO-SEEKER & LOCK SYSTEM
      ------------------------------------------------------------------------ */
-  // Any live contact inside lockRange and the seeker cone with a clear, direct 3D line of sight can be acquired (not only what the
-  // short thermal radius sees). snapDeg > 0: only the inner boresight cone, most threatening first (LOCK TGT, gun bursts).
+  // Contacts inside lockRange and the seeker cone with a clear, direct 3D line of sight can be acquired. Sentries and CIWS turrets also
+  // need their heat signature revealed by thermal first (contactRevealed). snapDeg > 0: only the inner boresight cone, most threatening
+  // first (LOCK TGT, gun bursts).
   findBestEnemyTarget(snapDeg = 0) {
     const m = this.missile;
     _e1.set(m.pitch, m.yaw, 0, 'YXZ');
@@ -560,11 +561,11 @@ export const combatMethods = {
     }
     for (let i = 0; i < this.sentries.length; i++) {
       const s = this.sentries[i];
-      if (s.active && !s.dying) this._considerTarget('SENTRY', s, s.pos.x, s.pos.y + 1.25, s.pos.z, 1.25, m);
+      if (s.active && !s.dying && s.thermalVis) this._considerTarget('SENTRY', s, s.pos.x, s.pos.y + 1.25, s.pos.z, 1.25, m);
     }
     for (let i = 0; i < this.turrets.length; i++) {
       const tu = this.turrets[i];
-      if (tu.active) this._considerTarget('CIWS', tu, tu.pos.x, tu.pos.y, tu.pos.z, 0, m);
+      if (tu.active && tu.mesh.userData._tv) this._considerTarget('CIWS', tu, tu.pos.x, tu.pos.y, tu.pos.z, 0, m);
     }
     for (let i = 0; i < this.lasers.length; i++) {
       const l = this.lasers[i];
@@ -573,6 +574,13 @@ export const combatMethods = {
     this._snapDeg = 0;
     // Returns a reused object (no per-call allocation); copy it if you need to keep it.
     return this._bestCand.ref ? this._bestCand : null;
+  },
+
+  // A sentry or turret is only a valid HUD / seeker contact while thermal shows its heat signature; other contacts always are.
+  contactRevealed(type, ref) {
+    if (type === 'SENTRY') return !!ref.thermalVis;
+    if (type === 'CIWS') return !!(ref.mesh && ref.mesh.userData._tv);
+    return true;
   },
 
   // coneMult widens the acquisition cone (laser switches sit on side walls, rarely dead ahead)

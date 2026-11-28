@@ -40,6 +40,10 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.1: no reticle on unrevealed sentries
+
+- Sentries and CIWS turrets can only be acquired, locked, bracketed or given a gun lead pip once thermal shows their heat signature. Out of thermal range they stay unmarked, and a lock on one is dropped when its heat signature is lost. (The `?` / `!` alert marks over sentries that heard you are unchanged.)
+
 ## v3.5.0: autopilot tactics (new settings)
 
 New switches in Autopilot Settings, all on by default:

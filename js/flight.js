@@ -507,12 +507,13 @@ export const flightMethods = {
         const ePos = this.lockedEnemy.ref.pos;
         const dist = Math.hypot(ePos.x - m.pos.x, (ePos.y + this.lockedEnemy.aimY) - m.pos.y, ePos.z - m.pos.z);
         const inLOS = this.los3(m.pos.x, m.pos.y, m.pos.z, ePos.x, ePos.y + this.lockedEnemy.aimY, ePos.z);
-        if (dist > this.lidarParams(true).lockRange || !inLOS) {
+        if (dist > this.lidarParams(true).lockRange || !inLOS || !this.contactRevealed(this.lockedEnemy.type, this.lockedEnemy.ref)) {
+          const lost = dist <= this.lidarParams(true).lockRange && inLOS;
           this.manualTargetLock = false;
           this.homingLocked = false;
           this.lockedEnemy = null;
           this.lastHighlightedRef = null;
-          this.pushFeed('TARGET OUT OF RANGE — HOLDING COURSE', 'amber');
+          this.pushFeed(lost ? 'TARGET LOST — NO HEAT SIGNATURE' : 'TARGET OUT OF RANGE — HOLDING COURSE', 'amber');
         }
       } else {
         this.manualTargetLock = false;
