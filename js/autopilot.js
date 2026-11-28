@@ -11,6 +11,7 @@ import { gridToWorldX, gridToWorldZ, worldToGridX, worldToGridZ } from './math.j
    constructor and walks the game's arrays with indexed loops. Allocation happens when a route is planned (the plan itself) and in
    the once-a-second mission decision. */
 const TUNE = AUTOPILOT_TUNING;
+const DEG = Math.PI / 180;
 const wrapAngle = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const clamp1 = (v) => (v > 1 ? 1 : (v < -1 ? -1 : v));
 const lim = (a, b, r) => a + Math.max(-r, Math.min(r, b - a));          // move a toward b by at most r
@@ -124,10 +125,12 @@ export class Autopilot {
     const burnCruise = burn > 0 ? burn / shape * 1.0 : 0;                 // same model at v = cruise, flying straight
     const rangeSec = burn > 0 ? m.fuel / burn : Infinity;
     // contacts: only what wears the [ ] brackets
+    // turrets and patrols are also acquired the instant they are in clear, direct line of sight inside lock range (not only in thermal range)
     const C = this._contacts; C.length = 0;
-    for (let _i1 = 0, _a1 = g.sentries; _i1 < _a1.length; _i1++) { const s = _a1[_i1]; if (s.active && !s.dying && s.thermalVis) this._addC('SENTRY', s, s.pos.x, s.pos.y + 1.2, s.pos.z, !!s.alerted);
+    const lr = g.lidarParams(true).lockRange;
+    for (let _i1 = 0, _a1 = g.sentries; _i1 < _a1.length; _i1++) { const s = _a1[_i1]; s._apLos = s.active && !s.dying && !s.thermalVis && this._losIn(s.pos.x, s.pos.y + 1.2, s.pos.z, lr); if (s.active && !s.dying && (s.thermalVis || s._apLos)) this._addC('SENTRY', s, s.pos.x, s.pos.y + 1.2, s.pos.z, !!s.alerted);
     }
-    for (let _i2 = 0, _a2 = g.turrets; _i2 < _a2.length; _i2++) { const tu = _a2[_i2]; if (tu.active && tu.mesh.userData._tv) this._addC('CIWS', tu, tu.pos.x, tu.pos.y, tu.pos.z, true);
+    for (let _i2 = 0, _a2 = g.turrets; _i2 < _a2.length; _i2++) { const tu = _a2[_i2]; tu._apLos = tu.active && !tu.mesh.userData._tv && this._losIn(tu.pos.x, tu.pos.y, tu.pos.z, lr); if (tu.active && (tu.mesh.userData._tv || tu._apLos)) this._addC('CIWS', tu, tu.pos.x, tu.pos.y, tu.pos.z, true);
     }
     for (let _i3 = 0, _a3 = g.lasers; _i3 < _a3.length; _i3++) { const l = _a3[_i3]; if (l.boxVis && l.lockRef && l.lockRef.active) this._addC('LASER BOX', l, l.relayPos.x, l.relayPos.y, l.relayPos.z, false);
     }
@@ -137,11 +140,11 @@ export class Autopilot {
     for (let _i4 = 0, _a4 = g.pickups; _i4 < _a4.length; _i4++) { const pk = _a4[_i4]; if (pk.active && pk.mesh.userData._tv) pk._seen = true;
     }
     if (this._ktKey !== g.lidarKey) { this.knownTurrets = new Set(); this.knownList = []; this.knownSentries.length = 0; this.knownBarrels.length = 0; this.knownBoxes.length = 0; this._ktKey = g.lidarKey; }
-    for (let i = 0; i < g.sentries.length; i++) { const s = g.sentries[i]; if (s.thermalVis && s.active && !s._apKnown) { s._apKnown = true; this.knownSentries.push(s); } }
+    for (let i = 0; i < g.sentries.length; i++) { const s = g.sentries[i]; if ((s.thermalVis || s._apLos) && s.active && !s._apKnown) { s._apKnown = true; this.knownSentries.push(s); } }
     for (let i = 0; i < g.barrels.length; i++) { const b = g.barrels[i]; if (b.thermalVis && b.active && !b._apKnown) { b._apKnown = true; this.knownBarrels.push(b); } }
     for (let i = 0; i < g.lasers.length; i++) { const l = g.lasers[i]; if (l.boxVis && !l._apKnown) { l._apKnown = true; this.knownBoxes.push(l); } }
     { const range = turretRange(g.difficultyTier);
-      for (let _i5 = 0, _a5 = g.turrets; _i5 < _a5.length; _i5++) { const tu = _a5[_i5]; if (tu.active && !this.knownTurrets.has(tu) && (tu.mesh.userData._tv || (tu.pos.distanceTo(m.pos) < range && g.los3(tu.pos.x, tu.pos.y, tu.pos.z, m.pos.x, m.pos.y, m.pos.z)))) { this.knownTurrets.add(tu); this.knownList.push(tu); this._hz = null; }
+      for (let _i5 = 0, _a5 = g.turrets; _i5 < _a5.length; _i5++) { const tu = _a5[_i5]; if (tu.active && !this.knownTurrets.has(tu) && (tu.mesh.userData._tv || tu._apLos || (tu.pos.distanceTo(m.pos) < range && g.los3(tu.pos.x, tu.pos.y, tu.pos.z, m.pos.x, m.pos.y, m.pos.z)))) { this.knownTurrets.add(tu); this.knownList.push(tu); this._hz = null; }
 } }
     let node = -1;
     { const c0 = g.cellAt(m.pos.x, m.pos.z), f0 = Math.max(0, Math.min(g.nFloors - 1, g.floorOfY(m.pos.y))); if (c0 >= 0 && this.navOk2(f0 * GRID_SIZE * GRID_SIZE + c0)) node = f0 * GRID_SIZE * GRID_SIZE + c0; else node = g.autoNode(m); }
@@ -592,7 +595,7 @@ export class Autopilot {
       } else {
         const brg = wrapAngle(Math.atan2(-(tu.pos.x - t.x), -(tu.pos.z - t.z)) - t.yaw);
         const yT = Math.max(t.y - t.agl + TUNE.roomMargin, Math.min(t.y + t.ceil - 0.6, this._aimY(E.kind, tu)));
-        return this.fire(dt, this.mk(clamp1(3 * brg - TUNE.yawDamp * t.yawRate), clamp1(1.6 * (yT - t.y)), 0));
+        return this.fire(dt, this.mk(clamp1(TUNE.engageYawGain * brg - TUNE.aimYawDamp * t.yawRate), clamp1(1.6 * (yT - t.y)), 0));
       }
     }
     // --- at a cracked wall: face it, and once it is inside the blast's reach set the warhead off (the next rocket explores behind it)
@@ -623,7 +626,7 @@ export class Autopilot {
         this.boxWait = null; this.boxGoal = null; this.boxLaser = null; this._hz = null; this.replanT = 0; this.why = L && L.disabled ? 'LASER GRID DOWN' : 'SWITCH BOX NOT HIT';
       } else {
         const brg = wrapAngle(Math.atan2(-(L.relayPos.x - t.x), -(L.relayPos.z - t.z)) - t.yaw);
-        out = this.mk(clamp1(3 * brg - TUNE.yawDamp * t.yawRate), clamp1(1.4 * (Math.min(t.y + t.ceil - 0.8, L.relayPos.y) - t.y)), 0);
+        out = this.mk(clamp1(TUNE.engageYawGain * brg - TUNE.aimYawDamp * t.yawRate), clamp1(1.4 * (Math.min(t.y + t.ceil - 0.8, L.relayPos.y) - t.y)), 0);
         return this.fire(dt, out);
       }
     }
@@ -1174,7 +1177,7 @@ export class Autopilot {
     const g = this.g, t = this.t;
     this.updateTracks(dt);
     if (!this.ignoreUntil) this.ignoreUntil = new Map();
-    const F = this.fc || (this.fc = { tgt: null, since: 0, burst: 0, pause: 0 });
+    const F = this.fc || (this.fc = { tgt: null, since: 0, burst: 0, pause: 0, prevErr: 9, centered: false });
     g.gunHeld = false; this.shot = null;
     if (g.gunAmmo <= 0 || g.missile.drop > 0) { F.tgt = null; return out; }
     let best = null, bestS = -1e9;
@@ -1193,7 +1196,7 @@ export class Autopilot {
       if (sc > bestS) { bestS = sc; best = k; }
     }
     if (!best) { F.tgt = null; return out; }
-    if (F.tgt !== best) { F.tgt = best; F.since = t.time; F.burst = 0; F.pause = 0; }
+    if (F.tgt !== best) { F.tgt = best; F.since = t.time; F.burst = 0; F.pause = 0; F.prevErr = 9; F.centered = false; }
     if (t.time - F.since > TUNE.giveUpAfter) { this.ignoreUntil.set(best.obj, t.time + TUNE.ignoreFor); F.tgt = null; return out; }   // no kill in 6 s: give up for 20 s
     const sp = FIRE_SPEC[best.kind];
     // lead: bullet time of flight at 120 m/s plus our own speed; aim at where a moving sentry will be
@@ -1202,7 +1205,7 @@ export class Autopilot {
     const yawErr = wrapAngle(Math.atan2(-(ax - t.x), -(az - t.z)) - t.yaw);
     // altitude: the gun fires level from the nose, so match the target's hit height (within the room's floor / ceiling)
     const aimY = Math.max(t.y - t.agl + 1.0, Math.min(t.y + t.ceil - 0.8, best.y));
-    out.yaw = clamp1(TUNE.aimYawGain * yawErr - TUNE.yawDamp * t.yawRate);
+    out.yaw = clamp1(TUNE.aimYawGain * yawErr - TUNE.aimYawDamp * t.yawRate);
     out.climb = clamp1(TUNE.aimClimbGain * (aimY - t.y) - TUNE.climbDamp * t.vSpeed);
     out.speed = Math.min(out.speed, TUNE.aimSpeedCap);
     // predicted miss: sideways (from the heading error) and vertical against the height we can actually reach
@@ -1211,7 +1214,14 @@ export class Autopilot {
     // seen only through a wall (thermal / penetration sensors, _tv) is never shot at.
     const aimPX = ax, aimPY = best.y, aimPZ = az;
     const clearShot = g.los3(t.x, t.y, t.z, aimPX, aimPY, aimPZ) && g.los3(t.x, t.y, t.z, best.x, best.y, best.z) && !this.barrelInLine(aimPX, aimPY, aimPZ);
-    const onTarget = latMiss < sp.hitR * TUNE.hitFrac && vertMiss < sp.vert;
+    const strict = latMiss < sp.hitR * TUNE.hitFrac && vertMiss < sp.vert;
+    // first contact: open fire while the nose is still swinging onto the aim point, inside a relaxed cone; once it has centred, only the
+    // strict hit test fires (the cone has tightened to it)
+    const ae = Math.abs(yawErr);
+    if (ae < TUNE.firstFireCenterDeg * DEG) F.centered = true;
+    const closing = ae <= F.prevErr + 1e-4;
+    F.prevErr = ae;
+    const onTarget = strict || (!F.centered && closing && ae <= TUNE.firstFireDeg * DEG && vertMiss < sp.vert * 1.5);
     F.pause = Math.max(0, F.pause - dt);
     let fire = false;
     if (onTarget && clearShot && F.pause <= 0) { fire = true; F.burst += dt * GUN_RATE; if (F.burst >= sp.need + TUNE.burstExtra) { F.burst = 0; F.pause = TUNE.burstPause; } }
@@ -1248,6 +1258,13 @@ export class Autopilot {
   }
 
   // Add one bracketed contact to this snapshot's list (pooled objects, no allocation once the pool has grown)
+  // inside lock range of the rocket with a clear, direct 3D line of sight (cheap distance test first)
+  _losIn(x, y, z, range) {
+    const m = this.g.missile, dx = x - m.pos.x, dy = y - m.pos.y, dz = z - m.pos.z;
+    if (dx * dx + dy * dy + dz * dz > range * range) return false;
+    return this.g.los3(m.pos.x, m.pos.y, m.pos.z, x, y, z);
+  }
+
   _addC(kind, obj, x, y, z, threat) {
     const m = this.g.missile, C = this._contacts, n = C.length;
     const c = this._cpool[n] || (this._cpool[n] = { kind: '', obj: null, x: 0, y: 0, z: 0, d: 0, brg: 0, dy: 0, threat: false });

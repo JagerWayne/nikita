@@ -40,6 +40,12 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.4.0: autopilot reacts faster to defenses
+
+- **Brisker hover turns.** Hover yaw is about 50% faster and settles more firmly, so the nose stops on target instead of drifting past (player and autopilot).
+- **Instant acquisition.** The autopilot now sees turrets and patrolling sentries the moment they are in clear, direct line of sight inside lock range, not only inside the short thermal radius, and the seeker prefers defense units. Aiming gains are higher, with more damping.
+- **Shoots on first contact.** Fire control opens up on the first step the shot is clear and the nose is swinging onto the aim point within 13 degrees; once the nose has centred it goes back to the strict hit test. In seeded test runs the median time from a unit coming into gun range to the first round dropped from about 1.6 s to about 0.4 s.
+
 ## v3.3.1: gun lead pip fix
 
 - The yellow gun lead pip now uses only the target's own movement. Sentries report their real velocity from the simulation; turrets, laser boxes and primary targets do not move. A contact slower than 0.5 m/s gets no pip (it needs no lead), and a walking sentry shows the pip ahead of where it is going.

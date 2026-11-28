@@ -3,7 +3,7 @@ import {
   BURN_TIME, CELL_RAMP, CELL_SHAFT_LOW, CELL_SIZE, CRUISE_THROTTLE, FLIP_TIME, FUZE_RANGE, GRID_SIZE,
   HOVER_CLIMB, HOVER_SPEED_MAX, LAND_ARM_TIME, LAND_LEAN, LAND_PITCH, LAND_SINK, LAND_SPEED, LAND_TAKEOFF,
   LAUNCH_GRAVITY, LIFT_SPEED, MISSILE_RADIUS, POINTS_BONUS, PROBE_RANGE, SPEED_MIN, SUBSTEPS, TAKEOFF_HEIGHT,
-  TAKEOFF_RISE, TAKEOFF_SPOOL, WALL_H, isShaft, isWalkable, CHASE_CAM, GLIDE, FOV_BASE, FOV_STRETCH, BORESIGHT_SNAP_DEG
+  TAKEOFF_RISE, TAKEOFF_SPOOL, WALL_H, isShaft, isWalkable, CHASE_CAM, GLIDE, FOV_BASE, FOV_STRETCH, BORESIGHT_SNAP_DEG, HOVER_TURN
 } from './constants.js';
 import {
   PROBE_DIRS, _e1, _fwd, _profile, _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, blendProfile,
@@ -612,10 +612,10 @@ export const flightMethods = {
     if (m.dash) pitchInput = 0;                                                       // dash: the nose stays level (auto-level), hover is off
     if (m.hover && !m.landed) { m.hoverClimb = pitchInput; pitchInput = 0; mousePitch = 0; }
     const homingTurnBoost = this.homingLocked ? 1.65 : 1.0;
-    const agility = 2.15 * profile.turnMult * this.cfg.agilityMult * homingTurnBoost * (m.hover ? 0.6 : 1) * (m.auto && this.pilot && this.pilot.scan ? 2.0 : 1);   // the autopilot's scan spin turns twice as fast
+    const agility = 2.15 * profile.turnMult * this.cfg.agilityMult * homingTurnBoost * (m.hover ? HOVER_TURN.mult : 1) * (m.auto && this.pilot && this.pilot.scan ? 2.0 : 1);   // the autopilot's scan spin turns twice as fast
     const targetYawRate = yawInput * agility;
     const targetPitchRate = pitchInput * agility * 0.85;
-    const rateResp = m.hover ? (yawInput !== 0 ? 6.0 : 3.2) : (yawInput !== 0 ? 15.0 : 12.5);   // hover: the spin builds up and coasts
+    const rateResp = m.hover ? (yawInput !== 0 ? HOVER_TURN.resp : HOVER_TURN.coast) : (yawInput !== 0 ? 15.0 : 12.5);   // hover: the spin builds up briskly and settles firmly
     const pitchResp = pitchInput !== 0 ? 15.0 : 12.5;
     m.yawRate += (targetYawRate - m.yawRate) * Math.min(1, dt * rateResp);
     m.pitchRate += (targetPitchRate - m.pitchRate) * Math.min(1, dt * pitchResp);

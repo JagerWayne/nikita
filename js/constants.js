@@ -29,6 +29,9 @@ export const FOV_BASE = 68;
 export const FOV_STRETCH = 10;
 /* Seeker: LOCK TGT (and the gun while firing) snaps onto the most threatening contact inside this boresight cone first */
 export const BORESIGHT_SNAP_DEG = 8;
+/* Hover yaw: turn authority (x the normal agility; was 0.6), how fast the spin builds while steering, and how firmly it settles when the
+   stick centres (higher = less overshoot). Used by the player and the autopilot alike. */
+export const HOVER_TURN = Object.freeze({ mult: 0.92, resp: 9.0, coast: 5.0 });
 export const DOCK_RADIUS = 2.4;               // charging radius around a dock pad (metres, horizontal)
 export const DOCK_MAX_SPEED = 3.5;            // the rocket must be slower than this to charge
 export const DOCK_RATE = 16;                  // fuel % per second while charging
@@ -275,9 +278,12 @@ export const AUTOPILOT_TUNING = Object.freeze({
   rampMinRise: 0.5, rampLevelOut: 0.25, rampErr: 0.3, rampHoldErr: 0.5,                 // hover goes off with this much height still to climb, comes back at the top below this height; heading error limits (rad)
   shaftLineUp: 4,                             // within this distance of a tunnel mouth, hold its height (and crawl until there)
   // --- fire control
-  aimYawGain: 3.0, aimClimbGain: 1.6, aimSpeedCap: 1.5,   // steer onto the lead point and slow right down
+  aimYawGain: 4.6, aimYawDamp: 0.5, aimClimbGain: 2.2, aimSpeedCap: 1.5,   // steer onto the lead point (snappy, rate-damped so the nose settles) and slow right down
+  engageYawGain: 4.5,                         // facing a contact from a firing spot / turning onto a laser switch box
+  firstFireDeg: 13,                           // first contact: fire while the nose is closing on the aim point and within this many degrees...
+  firstFireCenterDeg: 3,                      // ...until it has once been this close; from then on only the strict hit test fires
   hitFrac: 0.8,                               // fire when the predicted sideways miss is under this fraction of the hit radius
-  lockFramesMin: 6, trackAlpha: 6,            // frames in view to confirm a track; velocity smoothing rate
+  lockFramesMin: 1, trackAlpha: 6,            // steps in view to confirm a track (1 = shoot on first contact); velocity smoothing rate
   giveUpAfter: 6, ignoreFor: 20,              // no kill in 6 s: ignore that contact for 20 s
   reserveRounds: 4,                           // rounds kept for threats
   burstExtra: 2, burstPause: 0.15,            // rounds beyond the kill count per burst, pause between bursts

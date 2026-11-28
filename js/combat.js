@@ -590,6 +590,7 @@ export const combatMethods = {
     if (!this.los3(m.pos.x, m.pos.y, m.pos.z, tx, ty, tz)) return;
     let score = dist * 0.4 + (1.0 - dot) * 260.0;
     if (snap > 0) score -= type === 'CIWS' ? 30 : (type === 'SENTRY' ? (ref.alerted ? 40 : 25) : (type === 'LASER BOX' ? 10 : 0));   // threat first
+    else if (type === 'CIWS' || type === 'SENTRY') score -= 12;          // defense units are preferred the moment they are in sight
     if (score < this._bestScore) {
       this._bestScore = score;
       const o = this._bestCand;
