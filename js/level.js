@@ -680,7 +680,7 @@ export const levelMethods = {
     grp.userData.heat = 0.9;
     this.levelGroup.add(grp);
     this.targets.push({
-      id: idx + 1, name, active: true,
+      id: idx + 1, name, active: true, armored: true,   // armoured: rounds do nothing to it, only the warhead kills it
       pos: new THREE.Vector3(x, yBase + 2.5, z),
       radius: 2.1, mesh: grp, core, ring, floorRing
     });

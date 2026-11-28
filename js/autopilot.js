@@ -51,6 +51,7 @@ export class Autopilot {
     this._dhObj = { pk: null, t: 0 }; this._bwObj = { t: 0 }; this._gateObj = { l: null, wp: 0, side: 1, phase: 'APPROACH', t0: 0, waitT: 0 };   // reused records behind dockHold / boxWait / gate
     this.boxTried = new Set(); this.gateBlock = new Map();
     this.terminal = false; this.resupply = false; this._termMax = false;   // zero-ammo fallback: TERMINAL_IMPACT / RESUPPLY are flags on the HUNT / PICKUP missions
+    this._termDive = false;
     this._hgSet = new Set(); this._goalHunt = (i) => this._hgSet.has(i); this._ammoObj = null; this._termTgt = null;
     this.pulseFire = false;                // set when the last-gasp pulse should go off; flight.js detonates at the start of the next step
     // ---- everything below is allocated once and reused: the per-step path (sense, steer, fire) creates no objects ----
@@ -590,6 +591,7 @@ export class Autopilot {
     let out = this.mk(0, 0, 0);
     this.ramp = false;
     this.dash = false;                      // set below when the guidance wants to fly on without hover (tunnels)
+    this._termDive = false;                 // set by _terminalSpeed() while the command is the full-speed run at an armoured target
     // --- at a fuel dock: settle over the pad and hold until the tank is full (the dock charges a slow, hovering rocket)
     if (this.dockHold) {
       const H = this.dockHold, pk = H.pk; H.t += dt;
@@ -936,10 +938,14 @@ export class Autopilot {
         }
       }
     }
-    const term = next === 'HUNT' && g.gunAmmo <= TUNE.zeroAmmoRounds, resup = zam === 1 && next === 'PICKUP';
+    const term = next === 'HUNT', resup = zam === 1 && next === 'PICKUP';    // a primary target is armoured: rounds do nothing to it, so every hunt ends in a full-speed impact
     if (term !== this.terminal) {
       this.terminal = term; this._termMax = false;
-      if (term) { g.logEvent('PILOT', `>TERMINAL_IMPACT TGT ${this._termTgt ? Math.round(Math.hypot(this._termTgt.pos.x - t.x, this._termTgt.pos.z - t.z)) + 'm' : ''} ROCKETS=${t.rockets} FUEL=${Math.round(t.fuel)}%`); g.pushFeed('AUTOPILOT: MAGAZINE EMPTY — TERMINAL IMPACT RUN', 'amber'); }
+      if (term) {
+        const tg = this._termTgt && this._termTgt.active ? this._termTgt : this._nearestTarget(t);
+        g.logEvent('PILOT', `>TERMINAL_IMPACT ARMORED ${tg ? Math.round(Math.hypot(tg.pos.x - t.x, tg.pos.z - t.z)) + 'm' : ''}${g.gunAmmo <= TUNE.zeroAmmoRounds ? ' MAGAZINE-EMPTY' : ''} ROCKETS=${t.rockets} FUEL=${Math.round(t.fuel)}%`);
+        if (g.gunAmmo <= TUNE.zeroAmmoRounds) g.pushFeed('AUTOPILOT: MAGAZINE EMPTY — TERMINAL IMPACT RUN', 'amber');
+      }
     }
     if (resup !== this.resupply) {
       this.resupply = resup;
@@ -1209,6 +1215,7 @@ export class Autopilot {
   // brake for standoff, aim cap or walls. Until then: a moderate speed while lining up in hover. Once the overdrive run starts it is kept to the end.
   _terminalSpeed(td, tg, brg) {
     const g = this.g, t = this.t, m = g.missile;
+    this._termDive = true;
     const aligned = Math.abs(brg) < TUNE.terminalYawDeg * DEG;
     const clear = !t.fan || t.fan[2] >= Math.min(td - FUZE_RANGE, TUNE.terminalClear);
     this.dash = aligned && clear && Math.abs(tg.pos.y - t.y) < TUNE.terminalAltTol;
@@ -1380,7 +1387,7 @@ export class Autopilot {
     if (this.gate) { P.yaw = out.yaw; P.climb = out.climb; P.speed = out.speed; this._prevOn = true; return out; }   // laser gates: exact, unsmoothed commands
     if (!this._prevOn) { P.yaw = 0; P.climb = 0; P.speed = out.speed; }
     const cs = this.g.autoPrefs.speedCapPct;
-    if (cs < 100 && out.speed > 0 && !this.terminal) { const cap = this.g.maxSpeed() * cs * 0.01; if (out.speed > cap) out.speed = cap; }   // Autopilot Settings: cruise speed cap
+    if (cs < 100 && out.speed > 0 && !this._termDive) { const cap = this.g.maxSpeed() * cs * 0.01; if (out.speed > cap) out.speed = cap; }   // Autopilot Settings: cruise speed cap
     const o = this._res;
     o.yaw = lim(P.yaw, out.yaw, TUNE.yawSlew * dt); o.climb = lim(P.climb, out.climb, TUNE.climbSlew * dt);
     o.speed = out.speed < P.speed ? out.speed : lim(P.speed, out.speed, TUNE.accelSlew * dt);   // braking is never delayed
@@ -1430,6 +1437,19 @@ export class Autopilot {
     return hit;
   }
 
+  // Would a round fired now at (tx, ty, tz) strike an armoured primary target on the way? Rounds do nothing to it: they would be wasted.
+  armoredInLine(tx, ty, tz) {
+    const t = this.t, T = this.g.targets, dx = tx - t.x, dy = ty - t.y, dz = tz - t.z, L = Math.hypot(dx, dy, dz) || 1;
+    for (let i = 0; i < T.length; i++) {
+      const a = T[i];
+      if (!a.active || !a.armored) continue;
+      const bx = a.pos.x - t.x, by = a.pos.y - t.y, bz = a.pos.z - t.z, along = (bx * dx + by * dy + bz * dz) / L;
+      if (along < 0 || along > L + 1) continue;
+      if (Math.hypot(bx - dx / L * along, by - dy / L * along, bz - dz / L * along) < a.radius + 0.3) return true;
+    }
+    return false;
+  }
+
   // Choose the target, compute the lead, steer onto it and pull the trigger only when the predicted miss is inside the hit area.
   // Targets are ranked by mission tier (laser box 2, turret / sentry 3, barrel 4), then the current goal, threats, distance and
   // bearing. A barrel is only shot as the CLEAR_BARREL goal, from where its whole chain cluster cannot reach the rocket.
@@ -1467,6 +1487,7 @@ export class Autopilot {
       if (Math.hypot(blk.pos.x - t.x, blk.pos.y - t.y, blk.pos.z - t.z) < safe || !this._clusterClear(t.x, t.y, t.z, safe)) blocked = true;
       else if (bt && bt.seen >= TUNE.lockFramesMin && bt.d <= FIRE_SPEC.BARREL.range && !((this.ignoreUntil.get(blk) || 0) > t.time)) best = bt;
     }
+    if (!blocked && this.armoredInLine(best.x, best.y, best.z)) blocked = true;   // an armoured target in the way: hold the rounds (and keep the speed: no aim cap)
     if (F.tgt !== best) { g.logEvent('LOCK', `${best.kind} ${Math.round(best.d)}m`); F.tgt = best; F.since = t.time; F.burst = 0; F.pause = 0; F.prevErr = 9; F.centered = false; F.fired = 0; F.prevD = best.d; }
     const sp = FIRE_SPEC[best.kind], isBox = best.kind === 'LASER BOX';
     // lead: bullet time of flight at 120 m/s plus our own speed; aim at where a moving sentry will be
@@ -1791,6 +1812,12 @@ export class Autopilot {
     const prev = this._S.prev, tiles = [];
     for (let k = goal; k !== start && k >= 0; k = prev[k]) tiles.push(k);
     return tiles.reverse();
+  }
+
+  _nearestTarget(t) {
+    const T = this.g.targets; let near = null, nd = Infinity;
+    for (let k = 0; k < T.length; k++) { const tg = T[k]; if (!tg.active) continue; const d = Math.hypot(tg.pos.x - t.x, tg.pos.z - t.z); if (d < nd) { nd = d; near = tg; } }
+    return near;
   }
 
   // ---- zero-ammo fallback. Route distance (metres) to the nearest primary target, or -1 when there is no route yet. Sets this._termTgt.

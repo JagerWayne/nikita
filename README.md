@@ -40,6 +40,12 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.11: armoured targets are only ever struck, never shot at
+
+- Primary targets are now flagged armoured in the game data. The autopilot never wastes rounds on them: a shot whose line passes through an armoured target is held back (and the aim and speed cap are not applied for it), and every hunt of a primary target is a full-speed terminal impact: once the target is in clear sight, within 18 degrees and at its height, the rocket drops out of hover into a dash at top speed (overdrive while boost is above 15%) and keeps it to the warhead's proximity fuze. The log shows `#PILOT >TERMINAL_IMPACT ARMORED`. The speed cap from Autopilot Settings no longer slows that final run.
+- Order of tasks is unchanged: the pilot still explores and clears secondary targets before the primary one unless "Defer primary objective" is switched off.
+- Same seed plays out identically at 60 Hz and 120 Hz, dive included.
+
 ## v3.5.10: empty magazine: resupply or strike, and power-ups on the map
 
 - With the magazine empty and primary targets left, the autopilot now chooses between two plans instead of idling at defences it cannot shoot. RESUPPLY: it flies to a seen ammo crate first, when fuel after the detour and the run to the target stays above 15%, and the crate is no more than 1.6 times as far as the target (or several targets remain and rockets are down to 2). TERMINAL IMPACT: no crate in reach, too little fuel for the detour, or one target left that is much closer than the crate: it runs the target down at full speed. A new Autopilot Settings switch, "Resupply when the magazine is empty", turns the crate detour off.
