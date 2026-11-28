@@ -40,6 +40,12 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.12: no more parking at a firing spot with the line blocked
+
+- Fire control now checks for anything standing in the line of fire, not just walls and fuel canisters: a primary target, a sentry or a CIWS turret between the rocket and what it is aiming at. A hostile unit in front is shot first; a primary target in the way holds the shot. Firing spots for switch boxes and defences are only chosen where that line is clear as well.
+- At a switch box or a defence firing spot, if no round has been fired and there is no clear line for 1 s, the spot is dropped and the pilot plans another (up to 3 times; a new box spot lies within 22 m), instead of sitting there until the timeout.
+- Same seed plays out identically at 60 Hz and 120 Hz.
+
 ## v3.5.11: armoured targets are only ever struck, never shot at
 
 - Primary targets are now flagged armoured in the game data. The autopilot never wastes rounds on them: a shot whose line passes through an armoured target is held back (and the aim and speed cap are not applied for it), and every hunt of a primary target is a full-speed terminal impact: once the target is in clear sight, within 18 degrees and at its height, the rocket drops out of hover into a dash at top speed (overdrive while boost is above 15%) and keeps it to the warhead's proximity fuze. The log shows `#PILOT >TERMINAL_IMPACT ARMORED`. The speed cap from Autopilot Settings no longer slows that final run.

@@ -48,10 +48,11 @@ export class Autopilot {
     this.lastGasp = false; this._lgT = 0; this._lgKind = ''; this._lgX = 0; this._lgY = 0; this._lgZ = 0; this._lgObj = null; this._lgBest = Infinity;   // last-gasp scoring run
     this.dash = false; this.dash2 = false; this.ramp = false; this.rampPitch = 0;  // shaft dash and ramp climb: flies without hover (flight.js reads it)
     this.dockHold = null;                  // holding over a fuel dock while it charges the rocket
-    this._dhObj = { pk: null, t: 0 }; this._bwObj = { t: 0 }; this._gateObj = { l: null, wp: 0, side: 1, phase: 'APPROACH', t0: 0, waitT: 0 };   // reused records behind dockHold / boxWait / gate
+    this._dhObj = { pk: null, t: 0 }; this._bwObj = { t: 0, fired: 0 }; this._gateObj = { l: null, wp: 0, side: 1, phase: 'APPROACH', t0: 0, waitT: 0 };   // reused records behind dockHold / boxWait / gate
     this.boxTried = new Set(); this.gateBlock = new Map();
     this.terminal = false; this.resupply = false; this._termMax = false;   // zero-ammo fallback: TERMINAL_IMPACT / RESUPPLY are flags on the HUNT / PICKUP missions
     this._termDive = false;
+    this.boxBad = new Set(); this.engBad = new Set(); this.boxRetry = 0; this._elKind = '';   // firing spots dropped for a blocked line (cleared with the target)
     this._hgSet = new Set(); this._goalHunt = (i) => this._hgSet.has(i); this._ammoObj = null; this._termTgt = null;
     this.pulseFire = false;                // set when the last-gasp pulse should go off; flight.js detonates at the start of the next step
     // ---- everything below is allocated once and reused: the per-step path (sense, steer, fire) creates no objects ----
@@ -189,7 +190,7 @@ export class Autopilot {
     this.active = true; this.done = false; this.plan = null; this.scan = null; this.replanT = 0; this.failN = 0; this.engagedAt = this.g.gameClock;
     this.tried = this.tried && this._triedKey === this.g.lidarKey ? this.tried : new Set(); this._triedKey = this.g.lidarKey;
     this.stuck.t = 0; this.stuck.x = 0; this.stuck.y = 0; this.stuck.z = 0; this.stuck.yaw = 0; this.cmd = null; this.why = 'ENGAGED';
-    this.dockHold = null; this.dash = false; this.dash2 = false; this._nudgeT = 0; this.lastGasp = false; this._lgObj = null; this._lgT = 0; this.pulseFire = false; this.terminal = false; this.resupply = false; this._termMax = false;
+    this.dockHold = null; this.dash = false; this.dash2 = false; this._nudgeT = 0; this.lastGasp = false; this._lgObj = null; this._lgT = 0; this.pulseFire = false; this.terminal = false; this.resupply = false; this._termMax = false; this.boxBad.clear(); this.engBad.clear(); this.boxRetry = 0;
     if (this._blKey !== this.g.lidarKey) { this.blocked.clear(); this._blKey = this.g.lidarKey; }
     this.fc = null; this._clearTracks(); this.boxWait = null; this.boxGoal = null; this.boxLaser = null;
     this.mission = 'EXPLORE'; this.noFrontier = false; this.pickObj = null; this.pickEnergy = false; this._decT = 0; this.gate = null; this.engT = null; this._prevOn = false; this.exposed = false;
@@ -609,8 +610,13 @@ export class Autopilot {
     // --- at a firing spot (turret, sentry or barrel): face it, match its height, let fire control kill it (12 s at most)
     if ((this.mission === 'ENGAGE' || this.mission === 'CLEAR_BARREL') && this.engT && this.engT.atSpot) {
       const E = this.engT, tu = E.tu, alive = this._alive(E.kind, tu);
-      E.spotT = (E.spotT || 0) + dt;
+      E.spotT = (E.spotT || 0) + dt; if (g.gunHeld) E.fired = (E.fired || 0) + 1;
       this._holdStuck(t);
+      if (alive && E.spotT > TUNE.spotBlockedAfter && !E.fired && (E.retry || 0) < TUNE.spotRetryMax && !(this.shot && this.shot.clearShot && this.fc && this.fc.tgt && this.fc.tgt.obj === tu)) {
+        this._dropSpot(this.engBad, t.node); E.retry = (E.retry || 0) + 1; E.atSpot = false; E.spotT = 0; E.fired = 0; this.plan = null; this.replanT = 0;   // no round fired and no clear line for a second: another firing spot
+        g.logEvent('PILOT', `SPOT BLOCKED ${E.kind}: NEW SPOT ${E.retry}`); this.why = 'FIRING SPOT BLOCKED: NEW SPOT';
+        return this.fire(dt, this.mk(0, 0, 0));
+      }
       if (!alive || E.spotT > TUNE.spotMax) {
         if (alive) this.turretIgnore.set(tu, t.time + TUNE.turretIgnoreFor);
         g.pushFeed(alive ? 'AUTOPILOT: TARGET OUT OF REACH — MOVING ON' : 'AUTOPILOT: TARGET DESTROYED', alive ? 'amber' : 'cyan');
@@ -642,8 +648,13 @@ export class Autopilot {
     }
     // --- at a laser switch box: face it until fire control has shot it (or 8 s)
     if (this.boxWait) {
-      const L = this.boxLaser; this.boxWait.t += dt;
+      const L = this.boxLaser; this.boxWait.t += dt; if (g.gunHeld) this.boxWait.fired = (this.boxWait.fired || 0) + 1;
       this._holdStuck(t);
+      if (L && !L.disabled && this.boxWait.t > TUNE.spotBlockedAfter && !this.boxWait.fired && this.boxRetry < TUNE.spotRetryMax && !(this.shot && this.shot.kind === 'LASER BOX' && this.shot.clearShot)) {
+        this._dropSpot(this.boxBad, t.node); this.boxRetry++; this.boxWait = null; this.plan = null; this.replanT = 0;   // no round fired and no clear line to the box for a second: a closer, unobstructed spot
+        g.logEvent('PILOT', `SPOT BLOCKED BOX ${Math.round(Math.hypot(L.relayPos.x - t.x, L.relayPos.z - t.z))}m: NEW SPOT ${this.boxRetry}`); this.why = 'SWITCH BOX BLOCKED: NEW SPOT';
+        return this.fire(dt, this.mk(0, 0, 0));
+      }
       if (!L || L.disabled || this.boxWait.t > TUNE.boxWaitMax) {
         if (L && !L.disabled) { this.boxTried.add(L); }
         this.boxWait = null; this.boxGoal = null; this.boxLaser = null; this._hz = null; this.replanT = 0; this.why = L && L.disabled ? 'LASER GRID DOWN' : 'SWITCH BOX NOT HIT';
@@ -766,7 +777,7 @@ export class Autopilot {
       if (P.recon) { this.reconPhase = 1; this.reconAcc = 0; this.reconLast = t.yaw; this.why = 'RECON: SWEEPING FOR THE SHOOTER'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.trace && P.approach) { this.replanT = 0; this.why = 'LASER TRACE: MAPPING TOWARD THE END'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.trace) { this._traceAtEnd(this.trLaser); return this.fire(dt, this.mk(0, 0, 0)); }
-      if (P.laser) { this._bwObj.t = 0; this.boxWait = this._bwObj; this.why = 'SHOOTING A LASER SWITCH BOX'; return this.fire(dt, this.mk(0, 0, 0)); }
+      if (P.laser) { this._bwObj.t = 0; this._bwObj.fired = 0; this.boxWait = this._bwObj; this.why = 'SHOOTING A LASER SWITCH BOX'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.pickup && P.pickup.type === 'DOCK') { this._dhObj.pk = P.pickup; this._dhObj.t = 0; this.dockHold = this._dhObj; this.why = 'RECHARGING AT A FUEL DOCK'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.pickup) { this.pickTried.add(P.pickup); this.mission = 'EXPLORE'; this.replanT = 0; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.attack && this.engT) { this.engT.atSpot = true; this.why = 'ENGAGING ' + this.engT.kind; return this.fire(dt, this.mk(0, 0, 0)); }
@@ -955,8 +966,8 @@ export class Autopilot {
     if (next === cur && obj === prevObj) return;
     if (next !== cur || (next === 'PICKUP' && energy !== this.pickEnergy)) { g.pushFeed(this._missionMsg(next, kind, obj, energy), 'cyan'); g.logEvent('PILOT', next === cur ? next + ' RETARGET' : `${cur}>${next}${kind ? ' ' + kind : ''}`); }
     if (next === 'PICKUP') { this.pickObj = obj; this.pickEnergy = energy; }
-    else if (next === 'LASER_SWITCH') { this.boxLaser = obj; this.boxGoal = obj; this.boxWait = null; }
-    else if (next === 'ENGAGE' || next === 'CLEAR_BARREL') this.engT = { tu: obj, kind, t0: t.time, atSpot: false, spotT: 0 };
+    else if (next === 'LASER_SWITCH') { this.boxLaser = obj; this.boxGoal = obj; this.boxWait = null; this.boxBad.clear(); this.boxRetry = 0; }
+    else if (next === 'ENGAGE' || next === 'CLEAR_BARREL') { this.engT = { tu: obj, kind, t0: t.time, atSpot: false, spotT: 0, fired: 0, retry: 0 }; this.engBad.clear(); }
     else if (next === 'BREACH') this.breachT = { bw: obj, t0: t.time, atSpot: false, spotT: 0 };
     if (next !== 'LASER_SWITCH' && cur === 'LASER_SWITCH') { this.boxGoal = null; this.boxLaser = null; this.boxWait = null; }
     if (next !== 'ENGAGE' && next !== 'CLEAR_BARREL') this.engT = null;
@@ -1437,6 +1448,32 @@ export class Autopilot {
     return hit;
   }
 
+  // The first entity (primary target, sentry, CIWS turret, fuel barrel) that the segment A -> B passes through, nearest to A, or null. `ignore` is the
+  // object aimed at; skipBarrels leaves canisters out. Sets this._elKind to 'TGT' / 'SENTRY' / 'CIWS' / 'BARREL'. No allocation.
+  _entityInLine(ax, ay, az, bx, by, bz, ignore, skipBarrels) {
+    const g = this.g, dx = bx - ax, dy = by - ay, dz = bz - az, L = Math.hypot(dx, dy, dz);
+    if (L < 0.01) return null;
+    let hit = null, hitS = Infinity, s;
+    for (let i = 0; i < g.targets.length; i++) { const e = g.targets[i]; if (e.active && e !== ignore && (s = this._segPass(ax, ay, az, dx, dy, dz, L, e.pos.x, e.pos.y, e.pos.z, e.radius + 0.3)) >= 0 && s < hitS) { hitS = s; hit = e; this._elKind = 'TGT'; } }
+    for (let i = 0; i < g.sentries.length; i++) { const e = g.sentries[i]; if (e.active && !e.dying && e !== ignore && (s = this._segPass(ax, ay, az, dx, dy, dz, L, e.pos.x, e.pos.y + 1.2, e.pos.z, 0.95)) >= 0 && s < hitS) { hitS = s; hit = e; this._elKind = 'SENTRY'; } }
+    for (let i = 0; i < g.turrets.length; i++) { const e = g.turrets[i]; if (e.active && e !== ignore && (s = this._segPass(ax, ay, az, dx, dy, dz, L, e.pos.x, e.pos.y, e.pos.z, 1.1)) >= 0 && s < hitS) { hitS = s; hit = e; this._elKind = 'CIWS'; } }
+    if (!skipBarrels) for (let i = 0; i < g.barrels.length; i++) { const e = g.barrels[i]; if (e.active && e !== ignore && (s = this._segPass(ax, ay, az, dx, dy, dz, L, e.pos.x, e.pos.y, e.pos.z, 0.95)) >= 0 && s < hitS) { hitS = s; hit = e; this._elKind = 'BARREL'; } }
+    return hit;
+  }
+
+  // Distance along the segment A -> A + d (length L) at which it passes within r of the point (px, py, pz), or -1 when it does not.
+  _segPass(ax, ay, az, dx, dy, dz, L, px, py, pz, r) {
+    const bx = px - ax, by = py - ay, bz = pz - az, s = (bx * dx + by * dy + bz * dz) / L;
+    if (s < 0 || s > L) return -1;
+    return Math.hypot(bx - dx / L * s, by - dy / L * s, bz - dz / L * s) < r ? s : -1;
+  }
+
+  // Remember the 3 x 3 tiles around a firing spot that turned out blocked, so the next plan picks another one.
+  _dropSpot(set, node) {
+    if (node < 0) return;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) set.add(node + dz * GRID_SIZE + dx);
+  }
+
   // Would a round fired now at (tx, ty, tz) strike an armoured primary target on the way? Rounds do nothing to it: they would be wasted.
   armoredInLine(tx, ty, tz) {
     const t = this.t, T = this.g.targets, dx = tx - t.x, dy = ty - t.y, dz = tz - t.z, L = Math.hypot(dx, dy, dz) || 1;
@@ -1488,6 +1525,13 @@ export class Autopilot {
       else if (bt && bt.seen >= TUNE.lockFramesMin && bt.d <= FIRE_SPEC.BARREL.range && !((this.ignoreUntil.get(blk) || 0) > t.time)) best = bt;
     }
     if (!blocked && this.armoredInLine(best.x, best.y, best.z)) blocked = true;   // an armoured target in the way: hold the rounds (and keep the speed: no aim cap)
+    if (!blocked) {                                                                // any other body in the line (canisters were judged above): a hostile unit is shot first, anything else blocks
+      const e = this._entityInLine(t.x, t.y, t.z, best.x, best.y, best.z, best.obj, true), ek = this._elKind;
+      if (e) {
+        const et = ek === 'TGT' ? null : this.tracks.get(e);
+        if (et && et.seen >= TUNE.lockFramesMin && et.d <= FIRE_SPEC[et.kind].range && !((this.ignoreUntil.get(e) || 0) > t.time)) best = et; else blocked = true;
+      }
+    }
     if (F.tgt !== best) { g.logEvent('LOCK', `${best.kind} ${Math.round(best.d)}m`); F.tgt = best; F.since = t.time; F.burst = 0; F.pause = 0; F.prevErr = 9; F.centered = false; F.fired = 0; F.prevD = best.d; }
     const sp = FIRE_SPEC[best.kind], isBox = best.kind === 'LASER BOX';
     // lead: bullet time of flight at 120 m/s plus our own speed; aim at where a moving sentry will be
@@ -1907,7 +1951,7 @@ export class Autopilot {
     const g = this.g, x = gridToWorldX(i % GRID_SIZE), z = gridToWorldZ((i / GRID_SIZE) | 0), L = this._boxList;
     for (let k = 0; k < L.length; k++) {
       const l = L[k], d = Math.hypot(l.relayPos.x - x, l.relayPos.z - z);
-      if (d < this._boxReach && d > 3 && g.los3(x, 2.2, z, l.relayPos.x, l.relayPos.y, l.relayPos.z)) { this._boxHit = l; return true; }
+      if (d < this._boxReach && d > 3 && !this.boxBad.has(i) && g.los3(x, 2.2, z, l.relayPos.x, l.relayPos.y, l.relayPos.z) && !this._entityInLine(x, 2.2, z, l.relayPos.x, l.relayPos.y, l.relayPos.z, l, false)) { this._boxHit = l; return true; }
     }
     return false;
   }
@@ -1923,6 +1967,7 @@ export class Autopilot {
     else for (let k = 0; k < this.knownBoxes.length; k++) { const l = this.knownBoxes[k]; if (this._boxLive(l) && (!visibleOnly || l.boxVis)) L.push(l); }
     if (!L.length) return -1;
     this._boxReach = Math.max(8, Math.min(g.lidarParams().thermal * 0.8, FIRE_SPEC['LASER BOX'].range - TUNE.boxRangeMargin));   // a firing spot is only useful inside the gun's range
+    if (only && this.boxRetry > 0) this._boxReach = Math.min(this._boxReach, TUNE.boxRetryReach);                                    // after a blocked spot: a closer one
     const end = this.pathGoal(t.node, this._goalBox, cap ? Math.min(cap, TUNE.laserMaxCost) : TUNE.laserMaxCost);
     if (end >= 0) this._cand.obj = this._boxHit;
     return end;
@@ -1936,7 +1981,7 @@ export class Autopilot {
     if (end < 0) { this.boxTried.add(l); this.mission = 'EXPLORE'; this.boxGoal = this.boxLaser = null; this.plan = null; this.why = 'LASER SWITCH OUT OF REACH'; return; }
     const tiles = this.tilesTo(end, t.node);
     this.boxGoal = l;
-    if (!tiles.length) { this.boxWait = { t: 0 }; this.plan = null; this.why = 'SHOOTING A LASER SWITCH BOX'; return; }
+    if (!tiles.length) { this.boxWait = { t: 0, fired: 0 }; this.plan = null; this.why = 'SHOOTING A LASER SWITCH BOX'; return; }
     this.plan = { goal: end, tiles, wps: this.smooth(tiles), k: 0, t0: t.time, alt0: t.y, laser: l };
     g.xroute = tiles.slice(); this.why = 'TO A LASER SWITCH BOX';
   }
@@ -1994,7 +2039,8 @@ export class Autopilot {
       const i = tf * GG + gz * G + gx;
       if (goals.has(i)) continue;
       if (kind === 'BARREL' && !this._clusterClear(x, fromY, z, safe)) continue;
-      if (g.los3(x, fromY, z, o.pos.x, aimY, o.pos.z)) { goals.set(i, o); this._atkKind.set(o, kind); }
+      if (this.engBad.has(i)) continue;
+      if (g.los3(x, fromY, z, o.pos.x, aimY, o.pos.z) && !this._entityInLine(x, fromY, z, o.pos.x, aimY, o.pos.z, o, kind === 'BARREL')) { goals.set(i, o); this._atkKind.set(o, kind); }
     }
   }
 
