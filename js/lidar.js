@@ -37,7 +37,10 @@ export const lidarMethods = {
     if (raw) return p;
     if (this.modifier === 'BLACKOUT') p.range *= 0.6;
     if (this.prefs && this.prefs.lowSpec) p.rays = Math.round(p.rays * 0.5);
-    p.rays = Math.max(80, Math.round(p.rays * this.lidarThrottle * (this.missile.inECM ? 0.4 : 1)));
+    // simRays: what the simulation casts (never depends on the frame rate). rays: what gets drawn; the frame-rate guard
+    // (lidarThrottle, measured on the wall clock) may thin the drawn dots but must never change what the simulation explores.
+    p.simRays = Math.max(80, Math.round(p.rays * (this.missile.inECM ? 0.4 : 1)));
+    p.rays = Math.max(80, Math.round(p.simRays * this.lidarThrottle));
     return p;
   },
 
@@ -954,7 +957,9 @@ export const lidarMethods = {
       const rows = P.rows;
       const ox = o.x, oy = Math.max(0.05, Math.min(this.nFloors * WALL_H - 0.05, o.y)), oz = o.z;
       const now = this.lidarTime;                                           // dot birth time for the shader (visual clock)
-      for (let i = 0; i < P.rays; i++) {
+      const keep = P.rays / P.simRays;                                      // share of hits drawn as dots (visual only, fixed pattern)
+      let dotAcc = 0;
+      for (let i = 0; i < P.simRays; i++) {
         let yaw, pit;
         if (Math.random() < P.focus) {
           const r = Math.sqrt(Math.random()) * cone, a = Math.random() * Math.PI * 2;
@@ -968,7 +973,7 @@ export const lidarMethods = {
         const cp = Math.cos(pit);
         this._hitRamp = -1;
         const h = this.castRay(ox, oy, oz, Math.sin(yaw) * cp, Math.sin(pit), Math.cos(yaw) * cp, P.range);
-        if (h) { const c = this._hitCls; this.addDot(h.x, h.y, h.z, c === 4 ? 1 : c, now, h.y - Math.sin(pit) * 0.15); if (c === 4) this.revealSeg(this._hitSeg, now); else if (c === 3) this.revealShaftCellOnly(this._hitShaft, now, Math.hypot(h.x - ox, h.y - oy, h.z - oz) < SHAFT_REVEAL_R); if (this._hitRamp >= 0) this.revealRamp(this._hitRamp, now); }
+        if (h) { const c = this._hitCls; dotAcc += keep; if (dotAcc >= 0.999) { dotAcc -= 1; this.addDot(h.x, h.y, h.z, c === 4 ? 1 : c, now, h.y - Math.sin(pit) * 0.15); } if (c === 4) this.revealSeg(this._hitSeg, now); else if (c === 3) this.revealShaftCellOnly(this._hitShaft, now, Math.hypot(h.x - ox, h.y - oy, h.z - oz) < SHAFT_REVEAL_R); if (this._hitRamp >= 0) this.revealRamp(this._hitRamp, now); }
       }
       if (P.deep >= 2) this.deepScanReveal(o, P);
       if (this.lifts.length) this.revealLifts(o, P);

@@ -392,3 +392,14 @@ input[type="range"] { width: 100%; accent-color: var(--hud-amber); cursor: point
 .ap-tog input[type="checkbox"] { width: 22px; height: 22px; }
 #autopilot-modal .btn-row { margin-top: 8px; }
 @media (max-width: 520px) { .ap-row { grid-template-columns: minmax(0, 1fr) 96px 42px; gap: 6px; } .ap-tog { grid-template-columns: minmax(0, 1fr) auto; } }
+
+/* Daily challenge badge (title + sector clear) and the share box's seed row */
+.daily-badge {
+  display: block; margin: 10px auto 0; padding: 6px 14px; max-width: 100%; font: bold 11px var(--font-mono); letter-spacing: 0.1em;
+  color: var(--hud-amber); background: rgba(255, 170, 0, 0.08); border: 1px solid rgba(255, 170, 0, 0.45); border-radius: 14px; text-align: center;
+}
+button.daily-badge { cursor: pointer; min-height: 36px; }
+button.daily-badge:hover, button.daily-badge:focus-visible { background: rgba(255, 170, 0, 0.2); outline: none; }
+#clear-daily { margin: 4px auto 8px; }
+.share-seedrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; margin: 0 0 8px; font-size: 11px; letter-spacing: 0.1em; color: #b7e8cf; }
+.share-seedrow b { color: var(--hud-amber); }

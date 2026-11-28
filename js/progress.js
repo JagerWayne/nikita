@@ -207,13 +207,35 @@ export const progressMethods = {
         this.contLvl = Math.max(0, Math.min(MAX_LEVELS, Math.floor(d.lvl || 0)));
         this.contSeed = typeof d.seed === 'string' ? d.seed.slice(0, 40) : '';
         if (d.best && typeof d.best === 'object') this.sectorBest = d.best;
+        this.dailyBest = {};
+        if (d.dailyBest && typeof d.dailyBest === 'object') {
+          for (const k of Object.keys(d.dailyBest)) {
+            const e = d.dailyBest[k];
+            if (!/^D\d{8}$/.test(k) || !e || typeof e !== 'object') continue;
+            const score = Number.isFinite(e.score) ? Math.max(0, Math.floor(e.score)) : 0, time = Number.isFinite(e.time) && e.time > 0 ? e.time : 0;
+            this.dailyBest[k] = { score, time };
+          }
+        }
         for (const k of Object.keys(this.upg)) this.upg[k] = Math.max(0, Math.min(this.upgradeMax(k), Math.floor((d.upg && d.upg[k]) || 0)));
       }
     } catch (_) {}
   },
 
   saveProgress() {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ credits: this.credits, upg: this.upg, best: this.sectorBest, lvl: this.contLvl || 0, seed: this.contSeed || '' })); } catch (_) {}
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ credits: this.credits, upg: this.upg, best: this.sectorBest, dailyBest: this.dailyBest, lvl: this.contLvl || 0, seed: this.contSeed || '' })); } catch (_) {}
+  },
+
+  // Daily challenge result: best score and best clear time are kept separately; the 14 newest days are kept.
+  recordDailyBest(seed, score, time) {
+    const e = this.dailyBest[seed] || (this.dailyBest[seed] = { score: 0, time: 0 });
+    const newScore = score > e.score, newTime = time > 0 && (!e.time || time < e.time);
+    if (newScore) e.score = Math.floor(score);
+    if (newTime) e.time = Math.round(time * 10) / 10;
+    const keys = Object.keys(this.dailyBest).sort();
+    while (keys.length > 14) delete this.dailyBest[keys.shift()];
+    this.saveProgress();
+    this.refreshDailyBadges();
+    return { newScore, newTime };
   },
 
   maxSpeed() { return Math.min(SPEED_MAX, SPEED_START_CAP + SPEED_STEP * this.upg.speed); },
@@ -258,7 +280,7 @@ export const progressMethods = {
     try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(AUTO_MEM_KEY); localStorage.removeItem(XMAP_KEY); } catch (_) {}
     this.xgrid = null; this.xgridKey = null;
     this._autoMem = null;
-    this.credits = 0; this.sectorBest = {}; this.contLvl = 0; this.contSeed = '';
+    this.credits = 0; this.sectorBest = {}; this.dailyBest = {}; this.contLvl = 0; this.contSeed = '';
     for (const k of Object.keys(this.upg)) this.upg[k] = 0;
     this.syncRocketModel();
     this.lidarKey = null;

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   AIM_PITCH_LIMIT, AIM_PITCH_RATE, AIM_YAW_RATE, CELL_CRACKED, CELL_RAMP, CELL_SHAFT_LOW, CELL_WALL, GRID_SIZE,
   GUN_HITS, GUN_LIFE, GUN_POOL, GUN_RATE, GUN_SPEED, LAUNCH_DROP_SPEED, LAUNCH_DROP_TIME, MISSILE_RADIUS,
-  MODIFIER_INFO, POINTS_BONUS, REWARD_BONUS, SWITCH_CONE_MAX, SWITCH_CONE_MULT, WALL_H, isShaft
+  BORESIGHT_SNAP_DEG, MODIFIER_INFO, POINTS_BONUS, REWARD_BONUS, SWITCH_CONE_MAX, SWITCH_CONE_MULT, WALL_H, isShaft
 } from './constants.js';
 import { BARREL_BLAST_RADIUS } from './hazards.js';
 import { _blast, _dummy, _e1, _fwd, _v1, _v2, _v5, _v6, worldToGridX, worldToGridZ, wrapPi } from './math.js';
@@ -293,7 +293,7 @@ export const combatMethods = {
     _e1.set(m.pitch, m.yaw, 0, 'YXZ');
     m.vel.copy(_fwd).applyEuler(_e1).multiplyScalar(LAUNCH_DROP_SPEED);
     m.fuel = 100;
-    m.fuelOut = -1;
+    m.fuelOut = -1; m.deadT = 0;
     m.fuelWarned = false;
     m.boost = 100;
     m.boostDepleted = false;
@@ -416,6 +416,7 @@ export const combatMethods = {
     const camDist = this.camera.position.distanceTo(epicenter);
     const atten = Math.max(0.25, 1.0 - camDist / 48);
     this.cameraTrauma = Math.min(1.0, this.cameraTrauma + 0.72 * power * atten);
+    this.addShake(Math.min(0.85, 3.2 * power / (camDist + 3)));        // visual shake, stronger the closer the blast
     this._blastHostiles = 0;
 
     // Nikita itself: any blast that reaches the rocket (clear line, within radius) sets the warhead off
@@ -543,29 +544,33 @@ export const combatMethods = {
   /* ------------------------------------------------------------------------
      MISSILE 3-SPEED CONTROLLER, 15-DEGREE AUTO-SEEKER & LOCK SYSTEM
      ------------------------------------------------------------------------ */
-  findBestEnemyTarget() {
+  // Any live contact inside lockRange and the seeker cone with a clear, direct 3D line of sight can be acquired (not only what the
+  // short thermal radius sees). snapDeg > 0: only the inner boresight cone, most threatening first (LOCK TGT, gun bursts).
+  findBestEnemyTarget(snapDeg = 0) {
     const m = this.missile;
     _e1.set(m.pitch, m.yaw, 0, 'YXZ');
     _v1.copy(_fwd).applyEuler(_e1).normalize();
     this._bestScore = Infinity;
     this._bestCand.ref = null;
+    this._snapDeg = snapDeg;
 
     for (let i = 0; i < this.targets.length; i++) {
       const t = this.targets[i];
-      if (t.active && t.mesh.userData._tv) this._considerTarget('TARGET', t, t.pos.x, t.pos.y, t.pos.z, 0, m);
+      if (t.active) this._considerTarget('TARGET', t, t.pos.x, t.pos.y, t.pos.z, 0, m);
     }
     for (let i = 0; i < this.sentries.length; i++) {
       const s = this.sentries[i];
-      if (s.active && s.thermalVis) this._considerTarget('SENTRY', s, s.pos.x, s.pos.y + 1.25, s.pos.z, 1.25, m);
+      if (s.active && !s.dying) this._considerTarget('SENTRY', s, s.pos.x, s.pos.y + 1.25, s.pos.z, 1.25, m);
     }
     for (let i = 0; i < this.turrets.length; i++) {
       const tu = this.turrets[i];
-      if (tu.active && tu.mesh.userData._tv) this._considerTarget('CIWS', tu, tu.pos.x, tu.pos.y, tu.pos.z, 0, m);
+      if (tu.active) this._considerTarget('CIWS', tu, tu.pos.x, tu.pos.y, tu.pos.z, 0, m);
     }
     for (let i = 0; i < this.lasers.length; i++) {
       const l = this.lasers[i];
-      if (l.boxVis && l.lockRef.active) this._considerTarget('LASER BOX', l.lockRef, l.relayPos.x, l.relayPos.y, l.relayPos.z, 0, m, SWITCH_CONE_MULT);
+      if (l.lockRef && l.lockRef.active && !l.disabled) this._considerTarget('LASER BOX', l.lockRef, l.relayPos.x, l.relayPos.y, l.relayPos.z, 0, m, SWITCH_CONE_MULT);
     }
+    this._snapDeg = 0;
     // Returns a reused object (no per-call allocation); copy it if you need to keep it.
     return this._bestCand.ref ? this._bestCand : null;
   },
@@ -579,10 +584,12 @@ export const combatMethods = {
     _v2.multiplyScalar(1 / dist);
     const dot = _v1.dot(_v2);
     // Strictly enforce 15-degree half-angle cone from rocket nose
-    const coneDeg = Math.min(SWITCH_CONE_MAX, TP.seekerDeg * coneMult);
+    const snap = this._snapDeg || 0;
+    const coneDeg = snap > 0 ? snap : Math.min(SWITCH_CONE_MAX, TP.seekerDeg * coneMult);
     if (dot < Math.cos(coneDeg * Math.PI / 180)) return;
     if (!this.los3(m.pos.x, m.pos.y, m.pos.z, tx, ty, tz)) return;
-    const score = dist * 0.4 + (1.0 - dot) * 260.0;
+    let score = dist * 0.4 + (1.0 - dot) * 260.0;
+    if (snap > 0) score -= type === 'CIWS' ? 30 : (type === 'SENTRY' ? (ref.alerted ? 40 : 25) : (type === 'LASER BOX' ? 10 : 0));   // threat first
     if (score < this._bestScore) {
       this._bestScore = score;
       const o = this._bestCand;
@@ -598,7 +605,8 @@ export const combatMethods = {
       this.pushFeed('TARGET LOCK RELEASED — HOLDING COURSE', 'amber');
       return;
     }
-    const candidate = this.lockedEnemy || this.findBestEnemyTarget();
+    let candidate = this.findBestEnemyTarget(BORESIGHT_SNAP_DEG);           // boresight snap: the biggest threat in the inner cone
+    if (!candidate) candidate = this.findBestEnemyTarget();
     if (candidate && candidate.ref && candidate.ref.active) {
       this.lockedEnemy = { type: candidate.type, ref: candidate.ref, aimY: candidate.aimY };
       this.manualTargetLock = true;

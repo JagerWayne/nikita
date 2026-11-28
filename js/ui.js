@@ -1,5 +1,5 @@
 /* Menus, prefs, intro call, upgrade screen and HUD text helpers for NikitaGame. */
-import { CRUISE_THROTTLE, MAX_LEVELS, MAX_ROCKETS, MAX_TIERS, SAVE_KEY } from './constants.js';
+import { CRUISE_THROTTLE, MAX_LEVELS, MAX_ROCKETS, MAX_TIERS, SAVE_KEY, sanitizeSeed } from './constants.js';
 
 export const uiMethods = {
 
@@ -33,12 +33,36 @@ export const uiMethods = {
     const has = this.hasSave();
     cont.disabled = !has;
     const info = document.getElementById('continue-info');
+    this.refreshDailyBadges();
     if (info) info.textContent = has ? ('Saved: sector ' + (this.contLvl || 1) + ' · ' + this.credits + ' credits') : 'No saved game on this device.';
     const tv = document.getElementById('title-view');
     if (tv && tv.style.display !== 'none' && this.state === 'BRIEFING') {
       const t = has ? cont : document.getElementById('btn-new');
       try { t.focus({ preventScroll: true }); } catch (_) {}
     }
+  },
+
+  // Today's daily challenge seed (UTC date; the same facility for everyone today)
+  dailySeed() {
+    const d = new Date();
+    return 'D' + d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCDate()).padStart(2, '0');
+  },
+
+  refreshDailyBadges() {
+    const el = document.getElementById('btn-daily-title');
+    if (!el) return;
+    const s = this.dailySeed(), b = this.dailyBest && this.dailyBest[s];
+    el.textContent = b && (b.score || b.time) ? `DAILY ${s} · BEST ${b.score} PTS · ${b.time ? b.time.toFixed(1) + 's' : '-'}` : `DAILY CHALLENGE ${s} · NOT FLOWN YET`;
+  },
+
+  // ?seed=XXXX&level=N (shared links). Seeds are sanitized like typed ones; the level is clamped 1..MAX_LEVELS. null when absent.
+  readLaunchParams() {
+    let q;
+    try { q = new URLSearchParams(location.search); } catch (_) { return null; }
+    const seed = sanitizeSeed(q.get('seed'));
+    if (!seed) return null;
+    const lv = parseInt(q.get('level') || '1', 10);
+    return { seed, level: Math.max(1, Math.min(MAX_LEVELS, Number.isFinite(lv) ? lv : 1)) };
   },
 
   showTitleView(optionsToo) {

@@ -1,8 +1,11 @@
 /* Canvas HUD and soliton radar rendering for NikitaGame. */
 import {
-  CELL_SIZE, DECOY_LIFE, GRID_SIZE, HOVER_SPEED_MAX, PROBE_RANGE, SENTRY_VISION, SPEED_MODES, XMAP_COLORS
+  CELL_SIZE, DECOY_LIFE, GLIDE, GRID_SIZE, GUN_SPEED, HOVER_SPEED_MAX, PROBE_RANGE, SENTRY_VISION, SPEED_MODES, XMAP_COLORS
 } from './constants.js';
 import { _v1, _v2, gridToWorldX, gridToWorldZ } from './math.js';
+
+// preallocated line-dash patterns: setLineDash with an array literal allocates on every call, every frame
+const DASH_LEAD = [3, 4], DASH_NONE = [], DASH_6 = [6, 6], DASH_4 = [4, 4], DASH_43 = [4, 3], DASH_24 = [2, 4], DASH_3 = [3, 3];
 
 export const hudMethods = {
 
@@ -73,11 +76,11 @@ export const hudMethods = {
       ? 'rgba(255, 51, 68, 0.72)'
       : (this.lockedEnemy ? 'rgba(0, 229, 255, 0.65)' : 'rgba(0, 255, 136, 0.24)');
     ctx.lineWidth = this.lockedEnemy ? 1.6 : 1.0;
-    ctx.setLineDash([6, 6]);
+    ctx.setLineDash(DASH_6);
     ctx.beginPath();
     ctx.arc(cx, cy, coneRadiusPx, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
     ctx.fillStyle = this.lockedEnemy ? 'rgba(0, 229, 255, 0.75)' : 'rgba(0, 255, 136, 0.42)';
     ctx.font = '8.5px Consolas, monospace';
     ctx.textAlign = 'center';
@@ -259,12 +262,12 @@ export const hudMethods = {
       ctx.save();
       if (this.homingLocked) {
         ctx.strokeStyle = 'rgba(0, 229, 255, 0.65)';
-        ctx.setLineDash([4, 4]);
+        ctx.setLineDash(DASH_4);
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(sx, sy);
         ctx.stroke();
-        ctx.setLineDash([]);
+        ctx.setLineDash(DASH_NONE);
 
         const pulse = 18 + Math.sin(performance.now() * 0.025) * 3;
         drawBrackets(sx, sy, pulse, pulse, 8, '#ff3344', 2.5);
@@ -283,6 +286,7 @@ export const hudMethods = {
         ctx.fillText(`[15° ACQ] TAP LOCK: ${this.lockedEnemy.type} ${dist}m`, sx, sy + 28);
       }
       ctx.restore();
+      this.drawLeadPip(ctx, w, h, sx, sy, behind);
     }
 
     const E = this.el;
@@ -317,6 +321,40 @@ export const hudMethods = {
     this.cStyle(E.fillHull, 'width', `${Math.round(m.hull)}%`);
     this.cText(E.valSignal, `${Math.round(m.signal)}%`);
     this.cStyle(E.fillSignal, 'width', `${Math.round(m.signal)}%`);
+  },
+
+  // Gun lead pip: where to point the nose so a round meets the acquired / locked contact. Time of flight = distance / (GUN_SPEED +
+  // rocket speed), as fireGunRound launches it; the contact's velocity is measured from its sim positions on the game clock.
+  // Render path only, zero allocation (one record made once, scratch vectors from math.js).
+  drawLeadPip(ctx, w, h, tsx, tsy, behind) {
+    const m = this.missile, L = this.lockedEnemy, R = L && L.ref;
+    if (!R || !R.active || behind) return;
+    const tx = R.pos.x, ty = R.pos.y + L.aimY, tz = R.pos.z;
+    if (!this.los3(m.pos.x, m.pos.y, m.pos.z, tx, ty, tz)) return;
+    const T = this._lead || (this._lead = { ref: null, x: 0, y: 0, z: 0, t: 0, vx: 0, vy: 0, vz: 0 });
+    if (T.ref !== R) { T.ref = R; T.x = tx; T.y = ty; T.z = tz; T.t = this.gameClock; T.vx = T.vy = T.vz = 0; }
+    else if (this.gameClock > T.t + 1e-6) {
+      const dc = this.gameClock - T.t, k = 0.25;
+      T.vx += ((tx - T.x) / dc - T.vx) * k; T.vy += ((ty - T.y) / dc - T.vy) * k; T.vz += ((tz - T.z) / dc - T.vz) * k;
+      T.x = tx; T.y = ty; T.z = tz; T.t = this.gameClock;
+    }
+    const dist = Math.hypot(tx - m.pos.x, ty - m.pos.y, tz - m.pos.z), tof = dist / (GUN_SPEED + (m.currentSpeed || 0));
+    _v1.set(tx + T.vx * tof, ty + T.vy * tof, tz + T.vz * tof).project(this.camera);
+    if (_v1.z > 1) return;
+    const px = (_v1.x * 0.5 + 0.5) * w, py = (-_v1.y * 0.5 + 0.5) * h;
+    if (px < 8 || px > w - 8 || py < 8 || py > h - 8) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 221, 85, 0.55)'; ctx.lineWidth = 1;
+    ctx.setLineDash(DASH_LEAD);
+    ctx.beginPath(); ctx.moveTo(tsx, tsy); ctx.lineTo(px, py); ctx.stroke();
+    ctx.setLineDash(DASH_NONE);
+    ctx.strokeStyle = '#ffdd55'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(px - 7, py); ctx.lineTo(px - 2, py); ctx.moveTo(px + 2, py); ctx.lineTo(px + 7, py);
+    ctx.moveTo(px, py - 7); ctx.lineTo(px, py - 2); ctx.moveTo(px, py + 2); ctx.lineTo(px, py + 7);
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(px, py, 4.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
   },
 
   /* ------------------------------------------------------------------------
@@ -361,15 +399,15 @@ export const hudMethods = {
       if (l.state === 'ACTIVE') {
         ctx.strokeStyle = '#ff2244';
         ctx.lineWidth = 2.0;
-        ctx.setLineDash([]);
+        ctx.setLineDash(DASH_NONE);
       } else if (l.state === 'ARMING') {
         ctx.strokeStyle = '#ffaa00';
         ctx.lineWidth = 1.6;
-        ctx.setLineDash([4, 3]);
+        ctx.setLineDash(DASH_43);
       } else {
         ctx.strokeStyle = 'rgba(0, 229, 255, 0.35)';
         ctx.lineWidth = 1.2;
-        ctx.setLineDash([2, 4]);
+        ctx.setLineDash(DASH_24);
       }
       ctx.beginPath();
       ctx.moveTo(lx1, lz);
@@ -459,13 +497,13 @@ export const hudMethods = {
       ctx.save();
       ctx.strokeStyle = `rgba(255, 170, 0, ${0.3 + pulse * 0.3})`;
       ctx.lineWidth = 1.2;
-      ctx.setLineDash([3, 3]);
+      ctx.setLineDash(DASH_3);
       ctx.beginPath();
       ctx.arc(toRX(this.missile.pos.x), toRZ(this.missile.pos.z), (this.noiseRadius / CELL_SIZE) * scale, 0, Math.PI * 2);
       ctx.stroke();
       // scan ranges: lidar (green) and thermal (red-orange)
       const LP = this.lidarParams();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
       ctx.lineWidth = 1;
       ctx.strokeStyle = 'rgba(0, 255, 136, 0.28)';
       ctx.beginPath(); ctx.arc(toRX(this.missile.pos.x), toRZ(this.missile.pos.z), (LP.range / CELL_SIZE) * scale, 0, Math.PI * 2); ctx.stroke();
@@ -712,7 +750,14 @@ export const hudMethods = {
   updateLandIndicator(m) {
     const el = this._landEl || (this._landEl = document.getElementById('hud-land'));
     if (!el) return;
-    const txt = '', cls = '';
+    let txt = '', cls = '';
+    if (m.active && m.fuelOut >= 0 && this.state === 'PLAYING') {           // dead stick: glide state, stall warning, standstill countdown
+      const v = m.currentSpeed || 0;
+      if (m.deadT > 0) { txt = `DEAD STOP — SELF-DESTRUCT ${Math.max(0, GLIDE.deadTime - m.deadT).toFixed(1)}s`; cls = 'warn'; }
+      else if (this.gameClock - (m.skidAt === undefined ? -9 : m.skidAt) < 0.15) { txt = `DEAD STICK — SKIDDING ${Math.round(v)} m/s`; cls = 'glide'; }
+      else if (v < GLIDE.stall) { txt = 'ENGINE OUT — STALL · PITCH DOWN'; cls = 'warn'; }
+      else { txt = `ENGINE OUT — GLIDING ${Math.round(v)} m/s`; cls = 'glide'; }
+    }
     this.cText(el, txt);
     if (el._cls !== cls) { el._cls = cls; el.className = cls; }
     this.cStyle(el, 'display', txt ? 'block' : 'none');

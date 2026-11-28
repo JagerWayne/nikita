@@ -177,6 +177,7 @@
       <button class="tac-btn amber" id="btn-pause-recenter">CENTER GYRO</button>
       <button class="tac-btn amber" id="btn-pause-fullscrn">FULLSCREEN</button>
       <button class="tac-btn amber" id="btn-pause-auto-prefs">AUTOPILOT</button>
+      <button class="tac-btn amber" type="button" data-pwa-share="seed">SHARE SEED</button>
       <button class="tac-btn amber" id="btn-pause-restart">RESTART</button>
       <button class="tac-btn danger" id="btn-pause-menu">EXIT TO MENU</button>
       <button class="tac-btn" id="btn-pause-resume">RESUME</button>
@@ -190,6 +191,8 @@
   <p class="share-sub">Scan the QR code or copy the link</p>
   <div id="nk-share-qr-wrap"><canvas id="nk-share-qr" width="260" height="260" aria-label="QR code with the game link"></canvas><div id="nk-share-qr-msg"></div></div>
   <div class="share-body">
+    <div id="nk-share-seedrow" class="share-seedrow">SECTOR SEED <b id="nk-share-seedcode">-</b> &middot; LEVEL <b id="nk-share-seedlvl">-</b>
+      <button class="tac-btn amber" id="nk-share-seed" type="button">SHARE CURRENT SEED</button></div>
     <input id="nk-share-link" type="text" readonly aria-label="Game link" />
     <div class="btn-row center"><button class="tac-btn" id="nk-share-copy">COPY LINK</button><button class="tac-btn amber" id="nk-share-native" hidden>SHARE&hellip;</button><button class="tac-btn" id="nk-share-close">CLOSE</button></div>
   </div>
@@ -300,6 +303,7 @@
         <button class="tac-btn amber menu-btn share-btn" id="btn-share" data-pwa-share>SHARE GAME</button>
         <button class="tac-btn danger menu-btn" id="btn-exit">EXIT</button>
       </div>
+      <button type="button" class="daily-badge" id="btn-daily-title">DAILY CHALLENGE</button>
       <p class="ios-hint" id="continue-info" style="margin:8px 0 0;"></p>
       <p class="ios-hint" id="title-update" style="display:none; margin:8px 0 0;"></p>
     </div>
@@ -349,8 +353,8 @@
         </label>
         <label>
           Facility Seed:
-          <input type="text" id="brief-seed" value="1998" maxlength="10" />
-          <button type="button" class="tac-btn" id="btn-daily-seed" style="padding:2px 8px; font-size:11px;">DAILY</button>
+          <input type="text" id="brief-seed" value="1998" maxlength="10" autocapitalize="characters" spellcheck="false" />
+          <button type="button" class="tac-btn" id="btn-daily-seed" style="padding:2px 8px; font-size:11px;">DAILY CHALLENGE</button>
         </label>
         <label>
           Start Sector (1–100):
@@ -416,10 +420,12 @@
       <div>MISSION TIME: <strong id="res-time">00.0s</strong></div>
     </div>
     <div id="res-rewards-detail" style="margin:6px 0 4px; font-size:11px; letter-spacing:0.08em; opacity:0.8; text-align:center;"></div>
+    <div id="clear-daily" class="daily-badge" style="display:none;"></div>
     <div id="res-medals" style="margin:0 0 10px; font-size:11px; letter-spacing:0.06em; color:var(--hud-amber); text-align:center;"></div>
     <div class="btn-row">
       <button class="tac-btn amber" id="btn-clear-upgrades">UPGRADES</button>
       <button class="tac-btn amber" id="btn-replay-sector">REPLAY SECTOR</button>
+      <button class="tac-btn amber" type="button" data-pwa-share="seed">SHARE SEED</button>
       <button class="tac-btn" id="btn-next-sector">DEPLOY NEXT SECTOR</button>
     </div>
   </div>

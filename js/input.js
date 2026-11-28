@@ -1,6 +1,6 @@
 /* Input, device and window plumbing for NikitaGame: keyboard, mouse, touch, gyro, fullscreen, orientation and input reset. Methods are mixed into NikitaGame.prototype by game.js. */
 /* global nkConfirm, NIKITA_VERSION -- declared by the classic script js/pwa.js (global scope) */
-import { CRUISE_THROTTLE, MAX_LEVELS } from './constants.js';
+import { CRUISE_THROTTLE, DAILY_LEVEL, MAX_LEVELS } from './constants.js';
 
 export const inputMethods = {
 
@@ -862,6 +862,15 @@ export const inputMethods = {
       const typedSeed = briefSeedEl ? briefSeedEl.value.trim() : '';
       launch(this.contLvl || parseInt(document.getElementById('brief-level').value, 10) || 1, this.contSeed || typedSeed || this.generateRandomSeed());
     });
+    // Daily challenge: today's UTC seed on level 10, always a 96 x 96 sector. Its best score / time are kept in the save.
+    document.getElementById('btn-daily-seed').addEventListener('click', () => {
+      const seed = this.dailySeed();
+      if (briefSeedEl) briefSeedEl.value = seed;
+      const lvEl = document.getElementById('brief-level'); if (lvEl) lvEl.value = String(DAILY_LEVEL);
+      this.customSeedEntered = true;
+      launch(DAILY_LEVEL, seed);
+    });
+    document.getElementById('btn-daily-title').addEventListener('click', () => document.getElementById('btn-daily-seed').click());
     document.getElementById('btn-options').addEventListener('click', () => this.showTitleView(true));
     document.getElementById('btn-replay-intro').addEventListener('click', () => { this.audio.unlock(); document.getElementById('briefing-modal').style.display = 'none'; this.playIntroCall().then(() => { document.getElementById('briefing-modal').style.display = 'flex'; }); });
     document.getElementById('btn-options-back').addEventListener('click', () => this.showTitleView(false));
@@ -882,6 +891,7 @@ export const inputMethods = {
 
     document.getElementById('btn-next-sector').addEventListener('click', () => {
       this.requestGameFullscreen();
+      if (this.daily) { this.startSector(this.contLvl || 1, this.contSeed || this.generateRandomSeed()); return; }   // daily done: back to the campaign
       const nextLvl = this.level >= MAX_LEVELS ? 1 : this.level + 1;
       this.startSector(nextLvl, this.generateRandomSeed(), this.level < MAX_LEVELS);
     });

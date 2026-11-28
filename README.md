@@ -40,6 +40,16 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.3.0: glass HUD, seed links, daily challenge, camera feel, faster lock, dead-stick glide
+
+- **Cleaner HUD.** The speed and FUEL / EFF / BOOST / HULL / LINK gauges moved out of the centre to a small cluster beside the flight stick. The radar sits under the stats in the same dark-glass style. Alerts are one slim line under the compass, FIRE is a low 44 px pill, and the six action buttons are glass tiles with icons.
+- **Seed links.** `?seed=XXXX&level=N` opens that exact sector (seeds are A-Z / 0-9, up to 10 characters; level 1 to 100). SHARE SEED (pause menu, sector clear, share box) copies that link and shows its QR code. A shared link does not move your campaign's resume point.
+- **Daily challenge.** DAILY CHALLENGE (title screen badge, or Options) flies today's seed `D` + UTC date on level 10 in a fixed 96 x 96 sector. Your best score and best time for the day are saved and shown on the title and clear screens.
+- **Camera feel.** The view widens from 68 to 78 degrees with speed and overdrive. Nearby blasts, wall scrapes and grates shake the camera, stronger the closer they are.
+- **Gun lead pip.** A yellow `+` shows where to aim the gun at the acquired or locked contact, allowing for its movement.
+- **Faster lock.** Anything in the seeker cone within lock range and in clear line of sight can be acquired, not only what thermal sees. LOCK TGT (and the gun while firing) snaps to the biggest threat within 8 degrees of the nose first, and homing pulls harder.
+- **Out of fuel = glide.** No more self-destruct after 2.5 s. With an empty tank the rocket glides: dive for airspeed, avoid stalling below 10 m/s, reach a recharge dock to restart, or fly into a target. It goes off on a hard impact, or after 2 s stopped.
+
 ## v3.2.0: autopilot settings
 
 - **Autopilot Settings menu** (Options on the title screen, AUTOPILOT in the pause menu). Seven priority sliders (0.0x to 2.0x) reorder what the autopilot does: sector discovery, laser boxes, turrets and patrols, barrels, pickups, cracked walls, primary targets. 1.0x is the old order, OFF skips a task.

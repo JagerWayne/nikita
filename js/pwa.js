@@ -216,14 +216,6 @@ if (installBtn) {
     if (installHelp) { installHelp.textContent = msg; installHelp.style.display = 'block'; }
   });
 }
-const dailyBtn = document.getElementById('btn-daily-seed');
-if (dailyBtn) {
-  dailyBtn.addEventListener('click', () => {
-    const d = new Date();
-    const seed = 'D' + d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCDate()).padStart(2, '0');
-    document.getElementById('brief-seed').value = seed;   // everyone gets the same facility today
-  });
-}
 window.addEventListener('appinstalled', () => { if (installBtn) installBtn.style.display = 'none'; });
 
 /* Self-repair: wipe the service worker + caches and reload (also reachable via  ...?reset ). */

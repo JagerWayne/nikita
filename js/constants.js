@@ -6,6 +6,29 @@ export const SECTOR_SIZES = [64, 80, 96, 112, 128];
 export const sectorSizeFor = (level) => SECTOR_SIZES[Math.max(0, Math.min(SECTOR_SIZES.length - 1, Math.floor((level - 1) / 20)))];
 /* Fuel recharge docks hidden in side alcoves: none on the smallest map, two on the largest, one in between */
 export const dockCountFor = (size) => (size <= 64 ? 0 : (size >= 128 ? 2 : 1));
+/* Daily challenge: seed 'D' + UTC YYYYMMDD on level 10, always a 96 x 96 sector (any seed of that form on level 10 is the daily layout) */
+export const DAILY_LEVEL = 10;
+export const DAILY_SIZE = 96;
+export const isDailySeed = (s) => /^D\d{8}$/.test(String(s || ''));
+/* Sector seeds (typed, shared links, saves): uppercase A-Z / 0-9, at most 10 characters */
+export const sanitizeSeed = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+/* Dead-stick glide with an empty tank (flight.js): airspeed from pitch and drag, wing lift above the stall speed */
+export const GLIDE = Object.freeze({
+  stall: 10,          // m/s: below this the wings stop holding the rocket up
+  sink: 1.1,          // m/s sink in a clean glide (above stall)
+  sinkStall: 7,       // m/s sink once fully stalled
+  gravity: 9.8,       // nose down trades height for airspeed, nose up the reverse
+  drag: 0.0035,       // per (m/s)^2 of airspeed
+  drag0: 0.45,        // m/s^2 of constant bleed
+  skid: 6,            // m/s^2 of belly-slide friction on the floor
+  deadSpeed: 1.5,     // m/s: slower than this with no fuel counts as stopped...
+  deadTime: 2         // ...and after this long stopped the warhead self-destructs
+});
+/* Camera field of view: base, plus up to FOV_STRETCH with speed and overdrive (render only) */
+export const FOV_BASE = 68;
+export const FOV_STRETCH = 10;
+/* Seeker: LOCK TGT (and the gun while firing) snaps onto the most threatening contact inside this boresight cone first */
+export const BORESIGHT_SNAP_DEG = 8;
 export const DOCK_RADIUS = 2.4;               // charging radius around a dock pad (metres, horizontal)
 export const DOCK_MAX_SPEED = 3.5;            // the rocket must be slower than this to charge
 export const DOCK_RATE = 16;                  // fuel % per second while charging

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   CELL_CRACKED, CELL_FLOOR, CELL_RAMP, CELL_RUNWAY, CELL_SHAFT_LOW, CELL_SIZE, CELL_VOID, CELL_WALL,
-  DECOYS_PER_SECTOR, GRID_SIZE, sectorSizeFor, dockCountFor, DOCK_RADIUS, ROCKET_MODEL_SCALE, LEVELS_PER_TIER, LIDAR_KEY_PREFIX, LIFT_BASE, MAX_LEVELS, MAX_TETHER_PTS,
+  DAILY_LEVEL, DAILY_SIZE, DECOYS_PER_SECTOR, GRID_SIZE, isDailySeed, sectorSizeFor, dockCountFor, DOCK_RADIUS, ROCKET_MODEL_SCALE, LEVELS_PER_TIER, LIDAR_KEY_PREFIX, LIFT_BASE, MAX_LEVELS, MAX_TETHER_PTS,
   MODIFIER_INFO, POINTS_BONUS, RIM_BASE, SENTRY_VISION, WALL_H, isShaft, isWalkable, isWallLike
 } from './constants.js';
 import { PULSE_BEAM_YS, twinPhase } from './hazards.js';
@@ -232,8 +232,12 @@ export const levelMethods = {
     this.rooms = [];
     this.grid.fill(CELL_WALL);
     // sector size: a centred N x N window of the 128 grid (64 early, 128 late); everything outside it stays solid rock
-    const N = sectorSizeFor(this.level), o = (GRID_SIZE - N) >> 1, half = N >> 1, areaK = (N / 64) * (N / 64);
+    this.daily = isDailySeed(this.seedStr) && this.level === DAILY_LEVEL;   // daily challenge: a fixed 96 x 96 sector
+    window.NIKITA_SECTOR = { seed: this.seedStr, level: this.level, daily: this.daily };   // read by js/share.js (classic script)
+    const N = this.daily ? DAILY_SIZE : sectorSizeFor(this.level), o = (GRID_SIZE - N) >> 1, half = N >> 1, areaK = (N / 64) * (N / 64);
     this.gridN = N; this.gridOff = o;
+    // cadence timers restart with the sector, so how long the title / briefing ran (wall-clock) never shifts what a seeded sector does
+    this.lidarThermalT = 0; this._hazRefreshT = 0; this._radarRebuildT = 0; this._autoFireT = 0; this._autoEngT = 0;
     this.lastImpact = null; this.waypoint = null; this.waypointSeq = (this.waypointSeq | 0) + 1;   // map markers belong to one sector
     this.spawnCell = { x: o + half, z: o + N - 8 };
     const cLo = o + 2, cHi = o + N - 3;                  // carve limits (inclusive)

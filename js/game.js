@@ -5,7 +5,7 @@ import { Autopilot } from './autopilot.js';
 import { Hangar } from './hangar.js';
 import { TitleView } from './titleview.js';
 import {
-  CARRY_CAP, CRUISE_THROTTLE, DECOYS_PER_SECTOR, FIXED_DT, GRID_SIZE, GUN_CAP_MIN, HEAR_MIN, MAX_LEVELS,
+  CARRY_CAP, CRUISE_THROTTLE, DAILY_LEVEL, DECOYS_PER_SECTOR, isDailySeed, sanitizeSeed, FIXED_DT, GRID_SIZE, GUN_CAP_MIN, HEAR_MIN, MAX_LEVELS,
   MAX_ROCKETS, MAX_SALVO, MAX_STEPS_PER_FRAME, POINTS_BONUS, POINTS_PER_PACKAGE, REWARD_BONUS
 } from './constants.js';
 import { _c1 } from './math.js';
@@ -157,6 +157,7 @@ export class NikitaGame {
     this.initGun();
     this.credits = 0;
     this.sectorBest = {};
+    this.dailyBest = {};          // daily challenge bests: { D20261128: { score, time } } (saved in nikita-save-v1)
     this.contLvl = 0;      // sector to resume with CONTINUE (0 = no save)
     this.contSeed = '';
     this.loadProgress();
@@ -221,7 +222,7 @@ export class NikitaGame {
       activeSpeedMode: 2,
       currentSpeed: 16.0,
       fuel: 100,
-      fuelOut: -1,
+      fuelOut: -1, deadT: 0,
       fuelWarned: false,
       boost: 100,
       boostDepleted: false,
@@ -339,10 +340,23 @@ export class NikitaGame {
     this.setupPlatformUI();
     this.applyResize();
     this.generateLevel(1, this.seedStr);
+    this.refreshDailyBadges();
 
     this.lastTime = performance.now();
     this.accumulator = 0;
     requestAnimationFrame((t) => this.loop(t));
+
+    // shared link: ?seed=XXXX&level=N prefills the title and starts that exact sector
+    const lp = this.readLaunchParams();
+    if (lp) {
+      const bs = document.getElementById('brief-seed'), bl = document.getElementById('brief-level');
+      if (bs) bs.value = lp.seed;
+      if (bl) bl.value = String(lp.level);
+      this.customSeedEntered = true;
+      this.startSector(lp.level, lp.seed, false, true);
+      this.pushFeed(`SHARED SECTOR — SEED ${lp.seed} · LEVEL ${lp.level}`, 'cyan');
+      try { history.pushState({ nk: 1 }, ''); } catch (_) {}
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -477,7 +491,16 @@ export class NikitaGame {
     document.getElementById('clear-sector-sub').textContent = isFinal
       ? `ALL ${MAX_LEVELS} SECTORS NEUTRALIZED`
       : `SECTOR ${String(this.level).padStart(2, '0')} / ${MAX_LEVELS} NEUTRALIZED`;
-    document.getElementById('btn-next-sector').textContent = isFinal ? 'NEW CAMPAIGN (SECTOR 01)' : 'DEPLOY NEXT SECTOR';
+    document.getElementById('btn-next-sector').textContent = this.daily ? 'BACK TO CAMPAIGN' : (isFinal ? 'NEW CAMPAIGN (SECTOR 01)' : 'DEPLOY NEXT SECTOR');
+    const cd = document.getElementById('clear-daily');
+    if (cd) {
+      if (this.daily) {
+        const r = this.recordDailyBest(this.seedStr, this.score - this.sectorStartScore, this.missionTime);
+        const b = this.dailyBest[this.seedStr];
+        cd.textContent = `DAILY ${this.seedStr} · BEST ${b.score} PTS · ${b.time.toFixed(1)}s${r.newScore || r.newTime ? '  ★ NEW ' + (r.newScore ? 'BEST SCORE' : 'BEST TIME') : ''}`;
+        cd.style.display = 'block';
+      } else cd.style.display = 'none';
+    }
     document.getElementById('clear-rank').textContent = rank;
     document.getElementById('res-missiles').textContent = `${used} FIRED`;
     document.getElementById('res-medals').textContent = medalText;
@@ -583,8 +606,11 @@ export class NikitaGame {
 
 
 
-  startSector(lvl, seed, carryOver = false) {
-    this.contLvl = lvl; this.contSeed = String(seed || ''); this.saveProgress();
+  startSector(lvl, seed, carryOver = false, keepResume = false) {
+    seed = sanitizeSeed(seed) || this.generateRandomSeed();                // every seed is A-Z / 0-9, max 10: typed, shared and saved alike
+    const daily = isDailySeed(seed) && lvl === DAILY_LEVEL;
+    if (!daily && !keepResume) { this.contLvl = lvl; this.contSeed = seed; }   // a daily challenge or a shared link never moves the campaign's resume point
+    this.saveProgress();
     document.getElementById('clear-modal').style.display = 'none';
     document.getElementById('fail-modal').style.display = 'none';
     document.getElementById('killcam-banner').style.display = 'none';
@@ -593,6 +619,7 @@ export class NikitaGame {
     document.getElementById('hud-layer').style.display = 'block';
     this.paused = false;
     this.closeFullMap();
+    this.resetCamFov();
     // score: a new campaign starts at 0; the next sector keeps it; a retry restores the sector's starting score
     if (this.state === 'BRIEFING' || (lvl === 1 && !carryOver && this.state === 'CLEAR')) { this.score = 0; this.sectorStartScore = 0; }
     else if (carryOver) this.sectorStartScore = this.score;

@@ -3,10 +3,10 @@ import {
   BURN_TIME, CELL_RAMP, CELL_SHAFT_LOW, CELL_SIZE, CRUISE_THROTTLE, FLIP_TIME, FUZE_RANGE, GRID_SIZE,
   HOVER_CLIMB, HOVER_SPEED_MAX, LAND_ARM_TIME, LAND_LEAN, LAND_PITCH, LAND_SINK, LAND_SPEED, LAND_TAKEOFF,
   LAUNCH_GRAVITY, LIFT_SPEED, MISSILE_RADIUS, POINTS_BONUS, PROBE_RANGE, SPEED_MIN, SUBSTEPS, TAKEOFF_HEIGHT,
-  TAKEOFF_RISE, TAKEOFF_SPOOL, WALL_H, isShaft, isWalkable, CHASE_CAM
+  TAKEOFF_RISE, TAKEOFF_SPOOL, WALL_H, isShaft, isWalkable, CHASE_CAM, GLIDE, FOV_BASE, FOV_STRETCH, BORESIGHT_SNAP_DEG
 } from './constants.js';
 import {
-  PROBE_DIRS, _e1, _fwd, _profile, _profileCam, _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, blendProfile,
+  PROBE_DIRS, _e1, _fwd, _profile, _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, blendProfile,
   gridToWorldX, gridToWorldZ, worldToGridX, worldToGridZ, wrapPi
 } from './math.js';
 
@@ -397,7 +397,7 @@ export const flightMethods = {
     let effT = holdBoost ? 1 : (holdCrawl ? 0 : m.throttle);
     if (!canBoost && effT > CRUISE_THROTTLE) effT = CRUISE_THROTTLE;   // overdrive locked while recharging
     if (m.auto && m.dash) effT = Math.max(0, Math.min(1, ((m.autoSpeed || 0) - SPEED_MIN) / Math.max(1, this.maxSpeed() - SPEED_MIN)));   // dash flight (no hover): the lever follows the autopilot, not the manual lever
-    if (m.hover && m.fuel <= 0) { m.hover = false; this.pushFeed('HOVER LOST — ENGINE OUT', 'red'); }
+    if (m.hover && m.fuel <= 0) m.hover = false;                       // no fuel, no hover lift (the engine-out warning follows below)
     m.effThrottle = m.hover ? 0.04 + effT * 0.08 : effT;     // a hovering rocket is quiet
     if (!m.hover && effT > this.stats.maxThrottle) this.stats.maxThrottle = effT;
     const desiredMode = m.hover ? 1 : this.modeForThrottle(effT);
@@ -437,10 +437,15 @@ export const flightMethods = {
     if (!this.cfg.infFuel) {
       if (m.fuel < 20 && !m.fuelWarned) { m.fuelWarned = true; this.pushFeed('FUEL LOW', 'amber'); }
       if (!hasFuel) {
-        if (m.fuelOut < 0) { m.fuelOut = 0; this.pushFeed('FUEL EXHAUSTED — ENGINE OUT', 'red'); }
+        // dead stick: no timer any more. The rocket glides (see the motion below); it can still reach a recharge dock, or be flown
+        // into a target. The warhead goes off on a hard impact, or after GLIDE.deadTime at a standstill.
+        if (m.fuelOut < 0) { m.fuelOut = 0; m.deadT = 0; this.pushFeed('ENGINE OUT — GLIDING · PITCH DOWN FOR AIRSPEED', 'red'); }
         m.fuelOut += dt;
-        if (m.fuelOut > 2.5) { this.detonateMissile(m.pos.clone(), 'FUEL EXHAUSTED — WARHEAD SELF-DESTRUCT'); return; }
-      }
+        if (m.vel.length() < GLIDE.deadSpeed && m.drop <= 0) {
+          m.deadT = (m.deadT || 0) + dt;
+          if (m.deadT > GLIDE.deadTime) { this.detonateMissile(m.pos.clone(), 'DEAD STOP — WARHEAD SELF-DESTRUCT'); return; }
+        } else m.deadT = 0;
+      } else if (m.fuelOut >= 0) { m.fuelOut = -1; m.deadT = 0; if (m.drop <= 0) this.pushFeed('FUEL RESTORED — ENGINE RESTART', 'cyan'); }
     }
 
     // Boost capacitor drains in proportion to how far the lever is above cruise (full lever = 24%/s)
@@ -518,7 +523,8 @@ export const flightMethods = {
     }
 
     if (!this.manualTargetLock) {
-      const candidate = this.findBestEnemyTarget();
+      let candidate = (this.gunHeld || this.keys.KeyE) ? this.findBestEnemyTarget(BORESIGHT_SNAP_DEG) : null;   // firing: the threat on the boresight first
+      if (!candidate) candidate = this.findBestEnemyTarget();
       this.lockedEnemy = candidate;
       if (candidate && candidate.ref !== this.lastHighlightedRef) {
         this.lastHighlightedRef = candidate.ref;
@@ -547,8 +553,8 @@ export const flightMethods = {
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
       const targetPitch = Math.asin(Math.max(-0.92, Math.min(0.92, _v1.y)));
-      const homeYaw = Math.max(-1.6, Math.min(1.6, dYaw * 4.2));
-      const homePitch = Math.max(-1.4, Math.min(1.4, wrapPi(targetPitch - m.pitch) * 4.2));
+      const homeYaw = Math.max(-1.6, Math.min(1.6, dYaw * 5.4 - (m.yawRate || 0) * 0.3));             // snappier pull, rate-damped
+      const homePitch = Math.max(-1.4, Math.min(1.4, wrapPi(targetPitch - m.pitch) * 5.4 - (m.pitchRate || 0) * 0.3));
       yawInput = homeYaw + yawInput * 0.25;
       pitchInput = homePitch + pitchInput * 0.25;
     }
@@ -732,17 +738,25 @@ export const flightMethods = {
       }
     } else {
       const leverSpeed = m.hover ? (m.auto ? m.autoSpeed : effT * HOVER_SPEED_MAX) : this.throttleSpeed(effT);
-      let targetSpeed = hasFuel ? (m.hover ? leverSpeed : leverSpeed * this.cfg.speedMult) : 9.5;
+      let targetSpeed = m.hover ? leverSpeed : leverSpeed * this.cfg.speedMult;
       if (m.landReq) {
         m.landReqT = (m.landReqT || 0) + dt;
         if (!hasFuel || m.landReqT > LAND_ARM_TIME) { m.landReq = false; this.pushFeed('LANDING CANCELLED', 'amber'); }
         else targetSpeed = 0;                        // VTOL landing: brake to a hover, then settle straight down
       }
-      m.currentSpeed += (targetSpeed - m.currentSpeed) * Math.min(1, dt * (hasFuel ? (m.landReq ? 3.4 : 6.0) : 1.2));
-
-      _v2.copy(_v1).multiplyScalar(m.currentSpeed);
-      const gravDrop = hasFuel ? 0.35 : 7.5;
-      _v2.y -= gravDrop * dt * (hasFuel ? 3.0 : 12.0);
+      if (hasFuel) {
+        m.currentSpeed += (targetSpeed - m.currentSpeed) * Math.min(1, dt * (m.landReq ? 3.4 : 6.0));
+        _v2.copy(_v1).multiplyScalar(m.currentSpeed);
+        _v2.y -= 0.35 * dt * 3.0;
+      } else {
+        // dead-stick glide: nose down trades height for airspeed, nose up bleeds it, drag always bleeds it. Above the stall speed the
+        // wings hold a shallow sink; below it the sink steepens toward a stalled drop.
+        const v = m.currentSpeed;
+        m.currentSpeed = Math.max(0, Math.min(this.maxSpeed(), v + (-GLIDE.gravity * Math.sin(m.pitch) - GLIDE.drag * v * v - GLIDE.drag0) * dt));
+        const stallK = v >= GLIDE.stall ? 0 : (GLIDE.stall - v) / GLIDE.stall;
+        _v2.copy(_v1).multiplyScalar(m.currentSpeed);
+        _v2.y -= GLIDE.sink + (GLIDE.sinkStall - GLIDE.sink) * stallK;
+      }
 
       let inertia = profile.inertia;
       if (m.burnT > 0) { m.burnT -= dt; inertia *= 2.6; m.currentSpeed = Math.max(m.currentSpeed, 14); }
@@ -855,6 +869,7 @@ export const flightMethods = {
             this.flushRewards();
             this.audio.playScrape();
             m.hull -= 24 * this.hullDmgMult();
+            this.addShake(0.35);
             this.pushFeed('GRATE SHATTERED (-24% HULL)', 'cyan');
             if (m.hull <= 0) { this.detonateMissile(_v3, 'HULL BREACHED ON GRATE'); return; }
           }
@@ -941,7 +956,17 @@ export const flightMethods = {
             else {
               hitNormalY = 1;
               const slow = m.currentSpeed <= LAND_SPEED;
-              const falling = m.vel.y < -LAND_SINK || m.pitch < -LAND_PITCH || !hasFuel;
+              const falling = m.vel.y < -LAND_SINK || m.pitch < -LAND_PITCH;
+              if (!hasFuel && !falling && m.drop <= 0 && !m.flipping) {
+                // dead-stick belly slide: a shallow, slow-sinking touchdown skids along the floor and bleeds speed (no damage)
+                if (m.vel.y < 0) m.vel.y = 0;
+                if (m.pitch < 0) m.pitch *= 0.5;
+                m.currentSpeed = Math.max(0, m.currentSpeed - GLIDE.skid * subDt);
+                m.vel.x *= Math.max(0, 1 - GLIDE.skid * subDt / Math.max(1, m.currentSpeed + 1)); m.vel.z *= Math.max(0, 1 - GLIDE.skid * subDt / Math.max(1, m.currentSpeed + 1));
+                if (m.currentSpeed > 3) this.addShake(0.02);
+                m.skidAt = this.gameClock;                                    // read by the HUD warning only
+                hitNormalY = 0; hitSurface = false;
+              }
               const wantLand = m.landReq || (m.hover && !m.auto && m.hoverClimb < -0.05 && !m.inLift);   // only the player lands (the autopilot never touches down)   // hovering with the stick held down = landing
               if (slow && !falling && m.drop <= 0 && !m.flipping && !wantLand) {
                 // slow and gentle but not landing: skim along the floor without damage
@@ -1027,6 +1052,7 @@ export const flightMethods = {
             m.roll += (Math.random() < 0.5 ? -1 : 1) * (0.7 + Math.random() * 0.5);      // scrape: the hull is knocked into a roll
             m.kickP = (m.kickP || 0) + (Math.random() - 0.5) * 0.12;
             this.cameraTrauma = Math.min(1.0, this.cameraTrauma + 0.28);
+            this.addShake(0.5);
             this.audio.playScrape();
             this.pushFeed(`GLANCING DEFLECTION (-22% HULL)`, 'amber');
           } else {
@@ -1094,8 +1120,7 @@ export const flightMethods = {
     }
 
     if (this.state === 'READY') {
-      this.camera.fov += (blendProfile(m.throttle, _profileCam).fov - this.camera.fov) * Math.min(1, dt * 7.5);
-      this.camera.updateProjectionMatrix();
+      this.setCamFov(FOV_BASE, dt);
       this.camera.position.copy(this.spawnPos);
       _e1.set(m.pitch, m.yaw, 0, 'YXZ');
       _v1.copy(_fwd).applyEuler(_e1);
@@ -1112,9 +1137,10 @@ export const flightMethods = {
     }
 
     if (m.active) {
-      const profile = blendProfile(m.effThrottle, _profileCam);
-      this.camera.fov += (profile.fov + (m.brakeP || 0) * 16 - this.camera.fov) * Math.min(1, dt * 7.5);   // braking pulls the field of view in
-      this.camera.updateProjectionMatrix();
+      // field of view: FOV_BASE, stretched up to FOV_STRETCH by airspeed and by overdrive (render only, read from the sim state)
+      const spR = Math.min(1, (m.currentSpeed || 0) / Math.max(1, this.maxSpeed()));
+      const boostAmt = m.hover ? 0 : Math.max(0, Math.min(1, ((m.effThrottle || 0) - CRUISE_THROTTLE) / (1 - CRUISE_THROTTLE)));
+      this.setCamFov(FOV_BASE + FOV_STRETCH * Math.min(1, 0.6 * spR + 0.4 * boostAmt), dt);
 
       const rp = this.renderPose;   // interpolated between the last two fixed steps (see updateRenderPose)
       if (this.camChase) { this.updateChaseCam(dt, rp); }
@@ -1145,7 +1171,28 @@ export const flightMethods = {
       this.camera.position.x += (Math.random() - 0.5) * shake;
       this.camera.position.y += (Math.random() - 0.5) * shake;
     }
+    // proximity blast / scrape shake: trauma squared drives smooth sine noise on position and roll, decaying every frame (no allocation)
+    const st = this._shakeTrauma || 0;
+    if (st > 0.002) {
+      const k = Math.min(0.6, st * st), t = performance.now() * 0.001;
+      this.camera.position.x += k * 0.32 * (Math.sin(t * 41.3) + 0.5 * Math.sin(t * 23.7));
+      this.camera.position.y += k * 0.26 * (Math.sin(t * 37.1 + 1.7) + 0.5 * Math.sin(t * 19.3));
+      this.camera.position.z += k * 0.18 * Math.sin(t * 29.9 + 0.6);
+      this.camera.rotateZ(k * 0.07 * Math.sin(t * 33.3 + 2.1));
+      this._shakeTrauma = st * Math.exp(-dt * 3.4);
+    } else this._shakeTrauma = 0;
   },
+
+  // Camera FOV toward a target, smoothed per frame; the projection is only rebuilt when it really changed.
+  setCamFov(target, dt) {
+    const c = this.camera, f = c.fov + (target - c.fov) * (1 - Math.exp(-dt * 6));
+    if (Math.abs(f - c.fov) > 0.005) { c.fov = f; c.updateProjectionMatrix(); }
+  },
+
+  resetCamFov() { this.camera.fov = FOV_BASE; this.camera.updateProjectionMatrix(); this._shakeTrauma = 0; },
+
+  // Visual-only shake (written from blasts / scrapes; only the camera reads it). Clamped so the HUD stays readable.
+  addShake(a) { this._shakeTrauma = Math.min(1, (this._shakeTrauma || 0) + a); },
 
   /* Render interpolation. The simulation runs at a fixed 60 Hz; on 90/120/144 Hz screens most frames contain no new step,
      so the nose camera is drawn between the previous and the current step instead of standing still on one of them.
@@ -1204,6 +1251,7 @@ export const flightMethods = {
   toggleCamView() {
     this.setPref('camChase', !this.camChase);
     this._chaseOk = false;
+    this.resetCamFov();
     this.pushFeed(this.camChase ? 'CAMERA: CHASE (3RD PERSON)' : 'CAMERA: NOSE', 'cyan');
   },
 
