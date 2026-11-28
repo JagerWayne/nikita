@@ -239,7 +239,8 @@ export const AUTOPILOT_TUNING = Object.freeze({
   tierSpread: 6,                                // priority score of a task = its default rank (7 explore .. 1 hunt) + spread * (weight - 1)
   reconTravelMax: 15, reconMaxCost: 120, reconNear: 1,   // recon: give up the flight after 15 s or 120 route tiles; stop within 1 tile of the shooter
   traceProbe: 1.5, traceProbeSpeed: 4.5,      // laser trace: with no mapped route toward a barrier end, face the end and fly at it (m/s, still limited by the clearance ahead) for this long so the lidar maps the way, instead of spinning on the spot
-  spotBlockedAfter: 1, spotRetryMax: 3, boxRetryReach: 22,   // at a firing spot with no round fired and no clear line for 1 s: that spot is dropped and another is planned (up to 3 times; a new box spot lies within 22 m)
+  spotAlignRad: 0.21, spotBlockedAfter: 0.6,  // at a firing spot a blocked line only counts once the nose has been within 12 degrees of the target for 0.6 s...
+  spotRetryMax: 3, boxRetryReach: 22,         // ...with no round fired and no clear line: that spot is dropped and another is planned (up to 3 times; a new box spot lies within 22 m)
   boxPriorityRange: 16, boxRangeMargin: 2,    // laser switch: inside this range of its box (or while waiting at the box) no other contact may steer the nose; firing spots lie at least this far inside the gun's range
   traceMaxCost: 220, traceOff: 3,      // laser trace: route cost cap, sweep at each end (s), stand-off from the beam line (m)
   coverTime: 1.2, coverMax: 3.5, coverCool: 4, coverHits: 3, coverWindow: 2.5, coverRadius: 3,   // cover peek: hold once out of sight, longest duck, cooldown, rounds in the window that trigger it, search radius (tiles)
@@ -283,7 +284,8 @@ export const AUTOPILOT_TUNING = Object.freeze({
   turretRingMin: 9, turretRingMax: 15,        // tier 3: firing spots this far from a CIWS turret...
   sentryRingMin: 8, sentryRingMax: 16,        //         ...and from a sentry
   engageMaxCost: 30,
-  barrelSafetyMargin: 2.5, barrelRing: 8,     // tier 4: spots at least blast + margin from the barrel's whole chain, up to 8 m further
+  barrelSafetyMargin: 2.5,                    // tier 4: fire control refuses a shot with the rocket nearer than blast + margin to any barrel of the chain
+  barrelSpotMin: 12, barrelSpotPad: 4.5, barrelSpotMax: 28,   // tier 4 firing spots: at least max(12, blast + 4.5) m from the barrel (and 1 m outside fire control's refusal radius), at most 28 m
   barrelMaxCost: 30,
   thermalMargin: 1.5,                         // firing spots for sentries and barrels stay this far inside thermal range
   breachLure: 40, breachLureFor: 180,         // a wall blown open in the last 3 min pulls the explorer to the frontier behind it

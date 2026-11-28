@@ -48,7 +48,7 @@ export class Autopilot {
     this.lastGasp = false; this._lgT = 0; this._lgKind = ''; this._lgX = 0; this._lgY = 0; this._lgZ = 0; this._lgObj = null; this._lgBest = Infinity;   // last-gasp scoring run
     this.dash = false; this.dash2 = false; this.ramp = false; this.rampPitch = 0;  // shaft dash and ramp climb: flies without hover (flight.js reads it)
     this.dockHold = null;                  // holding over a fuel dock while it charges the rocket
-    this._dhObj = { pk: null, t: 0 }; this._bwObj = { t: 0, fired: 0 }; this._gateObj = { l: null, wp: 0, side: 1, phase: 'APPROACH', t0: 0, waitT: 0 };   // reused records behind dockHold / boxWait / gate
+    this._dhObj = { pk: null, t: 0 }; this._bwObj = { t: 0, fired: 0, alignT: 0 }; this._gateObj = { l: null, wp: 0, side: 1, phase: 'APPROACH', t0: 0, waitT: 0 };   // reused records behind dockHold / boxWait / gate
     this.boxTried = new Set(); this.gateBlock = new Map();
     this.terminal = false; this.resupply = false; this._termMax = false;   // zero-ammo fallback: TERMINAL_IMPACT / RESUPPLY are flags on the HUNT / PICKUP missions
     this._termDive = false;
@@ -611,9 +611,10 @@ export class Autopilot {
     if ((this.mission === 'ENGAGE' || this.mission === 'CLEAR_BARREL') && this.engT && this.engT.atSpot) {
       const E = this.engT, tu = E.tu, alive = this._alive(E.kind, tu);
       E.spotT = (E.spotT || 0) + dt; if (g.gunHeld) E.fired = (E.fired || 0) + 1;
+      E.alignT = Math.abs(wrapAngle(Math.atan2(-(tu.pos.x - t.x), -(tu.pos.z - t.z)) - t.yaw)) <= TUNE.spotAlignRad ? (E.alignT || 0) + dt : 0;   // time with the nose on the target
       this._holdStuck(t);
-      if (alive && E.spotT > TUNE.spotBlockedAfter && !E.fired && (E.retry || 0) < TUNE.spotRetryMax && !(this.shot && this.shot.clearShot && this.fc && this.fc.tgt && this.fc.tgt.obj === tu)) {
-        this._dropSpot(this.engBad, t.node); E.retry = (E.retry || 0) + 1; E.atSpot = false; E.spotT = 0; E.fired = 0; this.plan = null; this.replanT = 0;   // no round fired and no clear line for a second: another firing spot
+      if (alive && E.alignT > TUNE.spotBlockedAfter && !E.fired && (E.retry || 0) < TUNE.spotRetryMax && !(this.shot && this.shot.clearShot && this.fc && this.fc.tgt && this.fc.tgt.obj === tu)) {
+        this._dropSpot(this.engBad, t.node); E.retry = (E.retry || 0) + 1; E.atSpot = false; E.spotT = 0; E.fired = 0; E.alignT = 0; this.plan = null; this.replanT = 0;   // no round fired and no clear line for a second: another firing spot
         g.logEvent('PILOT', `SPOT BLOCKED ${E.kind}: NEW SPOT ${E.retry}`); this.why = 'FIRING SPOT BLOCKED: NEW SPOT';
         return this.fire(dt, this.mk(0, 0, 0));
       }
@@ -649,8 +650,9 @@ export class Autopilot {
     // --- at a laser switch box: face it until fire control has shot it (or 8 s)
     if (this.boxWait) {
       const L = this.boxLaser; this.boxWait.t += dt; if (g.gunHeld) this.boxWait.fired = (this.boxWait.fired || 0) + 1;
+      if (L) this.boxWait.alignT = Math.abs(wrapAngle(Math.atan2(-(L.relayPos.x - t.x), -(L.relayPos.z - t.z)) - t.yaw)) <= TUNE.spotAlignRad ? (this.boxWait.alignT || 0) + dt : 0;
       this._holdStuck(t);
-      if (L && !L.disabled && this.boxWait.t > TUNE.spotBlockedAfter && !this.boxWait.fired && this.boxRetry < TUNE.spotRetryMax && !(this.shot && this.shot.kind === 'LASER BOX' && this.shot.clearShot)) {
+      if (L && !L.disabled && this.boxWait.alignT > TUNE.spotBlockedAfter && !this.boxWait.fired && this.boxRetry < TUNE.spotRetryMax && !(this.shot && this.shot.kind === 'LASER BOX' && this.shot.clearShot)) {
         this._dropSpot(this.boxBad, t.node); this.boxRetry++; this.boxWait = null; this.plan = null; this.replanT = 0;   // no round fired and no clear line to the box for a second: a closer, unobstructed spot
         g.logEvent('PILOT', `SPOT BLOCKED BOX ${Math.round(Math.hypot(L.relayPos.x - t.x, L.relayPos.z - t.z))}m: NEW SPOT ${this.boxRetry}`); this.why = 'SWITCH BOX BLOCKED: NEW SPOT';
         return this.fire(dt, this.mk(0, 0, 0));
@@ -777,7 +779,7 @@ export class Autopilot {
       if (P.recon) { this.reconPhase = 1; this.reconAcc = 0; this.reconLast = t.yaw; this.why = 'RECON: SWEEPING FOR THE SHOOTER'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.trace && P.approach) { this.replanT = 0; this.why = 'LASER TRACE: MAPPING TOWARD THE END'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.trace) { this._traceAtEnd(this.trLaser); return this.fire(dt, this.mk(0, 0, 0)); }
-      if (P.laser) { this._bwObj.t = 0; this._bwObj.fired = 0; this.boxWait = this._bwObj; this.why = 'SHOOTING A LASER SWITCH BOX'; return this.fire(dt, this.mk(0, 0, 0)); }
+      if (P.laser) { this._bwObj.t = 0; this._bwObj.fired = 0; this._bwObj.alignT = 0; this.boxWait = this._bwObj; this.why = 'SHOOTING A LASER SWITCH BOX'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.pickup && P.pickup.type === 'DOCK') { this._dhObj.pk = P.pickup; this._dhObj.t = 0; this.dockHold = this._dhObj; this.why = 'RECHARGING AT A FUEL DOCK'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.pickup) { this.pickTried.add(P.pickup); this.mission = 'EXPLORE'; this.replanT = 0; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.attack && this.engT) { this.engT.atSpot = true; this.why = 'ENGAGING ' + this.engT.kind; return this.fire(dt, this.mk(0, 0, 0)); }
@@ -967,7 +969,7 @@ export class Autopilot {
     if (next !== cur || (next === 'PICKUP' && energy !== this.pickEnergy)) { g.pushFeed(this._missionMsg(next, kind, obj, energy), 'cyan'); g.logEvent('PILOT', next === cur ? next + ' RETARGET' : `${cur}>${next}${kind ? ' ' + kind : ''}`); }
     if (next === 'PICKUP') { this.pickObj = obj; this.pickEnergy = energy; }
     else if (next === 'LASER_SWITCH') { this.boxLaser = obj; this.boxGoal = obj; this.boxWait = null; this.boxBad.clear(); this.boxRetry = 0; }
-    else if (next === 'ENGAGE' || next === 'CLEAR_BARREL') { this.engT = { tu: obj, kind, t0: t.time, atSpot: false, spotT: 0, fired: 0, retry: 0 }; this.engBad.clear(); }
+    else if (next === 'ENGAGE' || next === 'CLEAR_BARREL') { this.engT = { tu: obj, kind, t0: t.time, atSpot: false, spotT: 0, fired: 0, retry: 0, alignT: 0 }; this.engBad.clear(); }
     else if (next === 'BREACH') this.breachT = { bw: obj, t0: t.time, atSpot: false, spotT: 0 };
     if (next !== 'LASER_SWITCH' && cur === 'LASER_SWITCH') { this.boxGoal = null; this.boxLaser = null; this.boxWait = null; }
     if (next !== 'ENGAGE' && next !== 'CLEAR_BARREL') this.engT = null;
@@ -1981,7 +1983,7 @@ export class Autopilot {
     if (end < 0) { this.boxTried.add(l); this.mission = 'EXPLORE'; this.boxGoal = this.boxLaser = null; this.plan = null; this.why = 'LASER SWITCH OUT OF REACH'; return; }
     const tiles = this.tilesTo(end, t.node);
     this.boxGoal = l;
-    if (!tiles.length) { this.boxWait = { t: 0, fired: 0 }; this.plan = null; this.why = 'SHOOTING A LASER SWITCH BOX'; return; }
+    if (!tiles.length) { this.boxWait = { t: 0, fired: 0, alignT: 0 }; this.plan = null; this.why = 'SHOOTING A LASER SWITCH BOX'; return; }
     this.plan = { goal: end, tiles, wps: this.smooth(tiles), k: 0, t0: t.time, alt0: t.y, laser: l };
     g.xroute = tiles.slice(); this.why = 'TO A LASER SWITCH BOX';
   }
@@ -2024,7 +2026,8 @@ export class Autopilot {
     const tf = Math.max(0, Math.min(g.nFloors - 1, g.floorOfY(o.pos.y))), base = tf * WALL_H, aimY = this._aimY(kind, o);
     let dMin, dMax, safe = 0;
     if (kind === 'BARREL') {                                             // outside the chain's blast, but inside thermal range (or it cannot be seen to be shot)
-      safe = this._barrelSafeDist(); dMin = safe; dMax = Math.min(safe + TUNE.barrelRing, g.lidarParams(true).thermal - TUNE.thermalMargin);
+      safe = this._barrelSafeDist();                                      // fire control refuses a shot nearer than this to any barrel of the chain
+      dMin = Math.max(TUNE.barrelSpotMin, g.blastRadiusBase() + TUNE.barrelSpotPad, safe + 1); dMax = Math.min(TUNE.barrelSpotMax, g.lidarParams(true).thermal - TUNE.thermalMargin);   // a spot is always a little outside that radius, so closing in never trips it
       if (dMax <= dMin) return;
       this._barrelCluster(o);
     }
@@ -2038,7 +2041,7 @@ export class Autopilot {
       if (d < dMin || d > dMax) continue;
       const i = tf * GG + gz * G + gx;
       if (goals.has(i)) continue;
-      if (kind === 'BARREL' && !this._clusterClear(x, fromY, z, safe)) continue;
+      if (kind === 'BARREL' && !this._clusterClear(x, fromY, z, safe + 1)) continue;
       if (this.engBad.has(i)) continue;
       if (g.los3(x, fromY, z, o.pos.x, aimY, o.pos.z) && !this._entityInLine(x, fromY, z, o.pos.x, aimY, o.pos.z, o, kind === 'BARREL')) { goals.set(i, o); this._atkKind.set(o, kind); }
     }

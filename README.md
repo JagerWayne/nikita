@@ -40,6 +40,12 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.13: safer, steadier barrel firing spots
+
+- Fuel barrel firing spots are now chosen at least max(12 m, blast radius + 4.5 m) from the barrel (and always a metre outside the radius where fire control refuses to shoot), up to 28 m, so the rocket no longer arrives inside the no-fire radius and then has to wait or move before the first shot. In test sectors the first shot came at most 3.1 s after arrival instead of up to 7.1 s, and no spot was reached inside the no-fire radius (it was 4 of 12 before).
+- A firing spot is only declared blocked after the nose has been within 12 degrees of the target for 0.6 s with no clear line: arriving mid-turn no longer sends the rocket off to a new spot. This applies to barrels, defences and switch boxes.
+- Same seed plays out identically at 60 Hz and 120 Hz.
+
 ## v3.5.12: no more parking at a firing spot with the line blocked
 
 - Fire control now checks for anything standing in the line of fire, not just walls and fuel canisters: a primary target, a sentry or a CIWS turret between the rocket and what it is aiming at. A hostile unit in front is shot first; a primary target in the way holds the shot. Firing spots for switch boxes and defences are only chosen where that line is clear as well.
