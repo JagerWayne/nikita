@@ -1,6 +1,6 @@
 /* Autopilot (explore, plan, fly, fire control). Reads and drives the game object it is given. */
 import {
-  AUTOPILOT_TUNING, CELL_SIZE, CELL_VOID, CRUISE_THROTTLE, GRID_SIZE, GUN_HITS, GUN_RATE, GUN_SPEED, MAX_FLOORS,
+  AUTOPILOT_TUNING, CELL_SIZE, CELL_VOID, CRUISE_THROTTLE, FUZE_RANGE, GRID_SIZE, GUN_HITS, GUN_RATE, GUN_SPEED, MAX_FLOORS,
   MISSILE_RADIUS, WALL_H, XV, isWalkable
 } from './constants.js';
 import { BARREL_BLAST_RADIUS, BARREL_CHAIN_REACH, laserBeamsAt, sweepHalfSpan, turretRange } from './hazards.js';
@@ -50,6 +50,8 @@ export class Autopilot {
     this.dockHold = null;                  // holding over a fuel dock while it charges the rocket
     this._dhObj = { pk: null, t: 0 }; this._bwObj = { t: 0 }; this._gateObj = { l: null, wp: 0, side: 1, phase: 'APPROACH', t0: 0, waitT: 0 };   // reused records behind dockHold / boxWait / gate
     this.boxTried = new Set(); this.gateBlock = new Map();
+    this.terminal = false; this.resupply = false; this._termMax = false;   // zero-ammo fallback: TERMINAL_IMPACT / RESUPPLY are flags on the HUNT / PICKUP missions
+    this._hgSet = new Set(); this._goalHunt = (i) => this._hgSet.has(i); this._ammoObj = null; this._termTgt = null;
     this.pulseFire = false;                // set when the last-gasp pulse should go off; flight.js detonates at the start of the next step
     // ---- everything below is allocated once and reused: the per-step path (sense, steer, fire) creates no objects ----
     this._fanRad = this.FAN.map((deg) => deg * Math.PI / 180);
@@ -186,7 +188,7 @@ export class Autopilot {
     this.active = true; this.done = false; this.plan = null; this.scan = null; this.replanT = 0; this.failN = 0; this.engagedAt = this.g.gameClock;
     this.tried = this.tried && this._triedKey === this.g.lidarKey ? this.tried : new Set(); this._triedKey = this.g.lidarKey;
     this.stuck.t = 0; this.stuck.x = 0; this.stuck.y = 0; this.stuck.z = 0; this.stuck.yaw = 0; this.cmd = null; this.why = 'ENGAGED';
-    this.dockHold = null; this.dash = false; this.dash2 = false; this._nudgeT = 0; this.lastGasp = false; this._lgObj = null; this._lgT = 0; this.pulseFire = false;
+    this.dockHold = null; this.dash = false; this.dash2 = false; this._nudgeT = 0; this.lastGasp = false; this._lgObj = null; this._lgT = 0; this.pulseFire = false; this.terminal = false; this.resupply = false; this._termMax = false;
     if (this._blKey !== this.g.lidarKey) { this.blocked.clear(); this._blKey = this.g.lidarKey; }
     this.fc = null; this._clearTracks(); this.boxWait = null; this.boxGoal = null; this.boxLaser = null;
     this.mission = 'EXPLORE'; this.noFrontier = false; this.pickObj = null; this.pickEnergy = false; this._decT = 0; this.gate = null; this.engT = null; this._prevOn = false; this.exposed = false;
@@ -881,12 +883,13 @@ export class Autopilot {
     if (walls !== this._wallsSeen) { if (this._wallsSeen !== undefined) { this.noFrontier = false; this.failN = 0; this.done = false; } this._wallsSeen = walls; }
     if (g.waypointSeq !== this._wpSeq) { this._wpSeq = g.waypointSeq; this.wpBlockT = 0; if (cur === 'WAYPOINT') { this.plan = null; this.replanT = 0; } }   // the pilot dropped / moved / cleared it
     const scanDone = g.scanPercent() >= 100, C = this._cand;
-    let next = 'EXPLORE', obj = null, kind = '', energy = false;
+    let next = 'EXPLORE', obj = null, kind = '', energy = false, zam = 0;
     const A = g.autoPrefs, W = this._W;
     if (this._ordRev !== g.autoPrefsRev) this._rebuildOrder();
     if (nActive > 0 && (t.rockets <= TUNE.huntRocketFloor || t.hull < TUNE.huntHullFloor)) next = 'HUNT';                                  // emergency
     else if (cur === 'PICKUP' && this.pickEnergy && this.pickObj && this.pickObj.active && this.needFuel(t)) { next = 'PICKUP'; obj = this.pickObj; energy = true; }
     else if (this.needFuel(t) && this._findPickup(true)) { next = 'PICKUP'; obj = C.obj; energy = true; }                                 // emergency: fuel
+    else if ((zam = this._zeroAmmoPlan(t, nActive, cur)) !== 0) { if (zam === 1) { next = 'PICKUP'; obj = C.obj; } else next = 'HUNT'; }   // empty magazine: fetch a crate or strike
     else if (g.waypoint && !(this.wpBlockT > t.time)) next = 'WAYPOINT';                                                                  // the pilot's map waypoint beats every task below
     else if (this.reconOn && A.reconOnHit) next = 'RECON';                                                                                 // fired on by an unseen unit: go and look
     else if (W[1] > 0 && cur === 'LASER_SWITCH' && this._boxLive(this.boxLaser)) { next = cur; obj = this.boxLaser; }
@@ -932,6 +935,15 @@ export class Autopilot {
             break;
         }
       }
+    }
+    const term = next === 'HUNT' && g.gunAmmo <= TUNE.zeroAmmoRounds, resup = zam === 1 && next === 'PICKUP';
+    if (term !== this.terminal) {
+      this.terminal = term; this._termMax = false;
+      if (term) { g.logEvent('PILOT', `>TERMINAL_IMPACT TGT ${this._termTgt ? Math.round(Math.hypot(this._termTgt.pos.x - t.x, this._termTgt.pos.z - t.z)) + 'm' : ''} ROCKETS=${t.rockets} FUEL=${Math.round(t.fuel)}%`); g.pushFeed('AUTOPILOT: MAGAZINE EMPTY — TERMINAL IMPACT RUN', 'amber'); }
+    }
+    if (resup !== this.resupply) {
+      this.resupply = resup;
+      if (resup) { g.logEvent('PILOT', `>RESUPPLY AMMO ${obj ? Math.round(Math.hypot(obj.pos.x - t.x, obj.pos.z - t.z)) + 'm' : ''} FUEL=${Math.round(t.fuel)}%`); g.pushFeed('AUTOPILOT: MAGAZINE EMPTY — FETCHING AN AMMO CRATE', 'amber'); }
     }
     const prevObj = cur === 'LASER_TRACE' ? this.trLaser : cur === 'PICKUP' ? this.pickObj : (cur === 'LASER_SWITCH' ? this.boxLaser : ((cur === 'ENGAGE' || cur === 'CLEAR_BARREL') && this.engT ? this.engT.tu : (cur === 'BREACH' && this.breachT ? this.breachT.bw : null)));
     if (next === cur && obj === prevObj) return;
@@ -1192,6 +1204,20 @@ export class Autopilot {
     this.g.xroute = tiles.slice(); this.why = 'ROUTE TO A PICKUP';
   }
 
+  // TERMINAL_IMPACT: speed for the run at a primary target in clear sight. Within terminalYawDeg of it, within terminalAltTol of its height and with the
+  // way ahead clear, hover goes off (this.dash; flight.js keeps the lock-on steering) and the speed is the top speed, overdrive while the boost lasts: no
+  // brake for standoff, aim cap or walls. Until then: a moderate speed while lining up in hover. Once the overdrive run starts it is kept to the end.
+  _terminalSpeed(td, tg, brg) {
+    const g = this.g, t = this.t, m = g.missile;
+    const aligned = Math.abs(brg) < TUNE.terminalYawDeg * DEG;
+    const clear = !t.fan || t.fan[2] >= Math.min(td - FUZE_RANGE, TUNE.terminalClear);
+    this.dash = aligned && clear && Math.abs(tg.pos.y - t.y) < TUNE.terminalAltTol;
+    const boostOk = m.boost > TUNE.terminalBoostMin && !m.boostDepleted;
+    if (!this.dash) { this._termMax = false; return aligned ? Math.min(t.cruise, 6) : 0.5; }
+    if (boostOk) this._termMax = true;
+    return this._termMax || boostOk ? g.maxSpeed() : t.cruise;
+  }
+
   // Terminal phase of a hunt: once a primary target is in clear thermal sight and lock range, turn until it is inside the seeker
   // cone, lock on with the game's lock system and let homing fly the warhead into the proximity fuze. Returns flight commands or null.
   huntTerminal() {
@@ -1204,13 +1230,13 @@ export class Autopilot {
     const cone = TP.seekerDeg * Math.PI / 180 * 0.8;
     const climb = clamp1(1.4 * (tg.pos.y - t.y));
     if (!(g.manualTargetLock && g.lockedEnemy && g.lockedEnemy.ref === tg)) {
-      if (Math.abs(brg) > cone) { this.why = 'HUNT: TURNING ONTO THE TARGET'; return this.mk(clamp1(3 * brg - TUNE.yawDamp * t.yawRate), climb, 0.5); }
+      if (Math.abs(brg) > cone) { this.why = this.terminal ? 'TERMINAL IMPACT: TURNING ONTO THE TARGET' : 'HUNT: TURNING ONTO THE TARGET'; return this.mk(clamp1(3 * brg - TUNE.yawDamp * t.yawRate), climb, this.terminal ? this._terminalSpeed(td, tg, brg) : 0.5); }
       g.lockedEnemy = null; g.manualTargetLock = false;
       const cand = g.findBestEnemyTarget();
-      if (cand && cand.ref === tg) g.toggleTargetLock(); else return this.mk(clamp1(3 * brg), climb, 0.5);
+      if (cand && cand.ref === tg) g.toggleTargetLock(); else return this.mk(clamp1(3 * brg), climb, this.terminal ? this._terminalSpeed(td, tg, brg) : 0.5);
     }
-    this.why = 'HUNT: LOCKED - WARHEAD RUN';
-    const o = this.mk(0, climb, Math.min(t.cruise, Math.max(3, td))); o.homing = true;   // homing steers; the fuze fires at 5 units
+    this.why = this.terminal ? 'TERMINAL IMPACT: FULL SPEED' : 'HUNT: LOCKED - WARHEAD RUN';
+    const o = this.mk(0, climb, this.terminal ? this._terminalSpeed(td, tg, brg) : Math.min(t.cruise, Math.max(3, td))); o.homing = true;   // homing steers; the fuze fires at 5 units
     return o;
   }
 
@@ -1354,7 +1380,7 @@ export class Autopilot {
     if (this.gate) { P.yaw = out.yaw; P.climb = out.climb; P.speed = out.speed; this._prevOn = true; return out; }   // laser gates: exact, unsmoothed commands
     if (!this._prevOn) { P.yaw = 0; P.climb = 0; P.speed = out.speed; }
     const cs = this.g.autoPrefs.speedCapPct;
-    if (cs < 100 && out.speed > 0) { const cap = this.g.maxSpeed() * cs * 0.01; if (out.speed > cap) out.speed = cap; }   // Autopilot Settings: cruise speed cap
+    if (cs < 100 && out.speed > 0 && !this.terminal) { const cap = this.g.maxSpeed() * cs * 0.01; if (out.speed > cap) out.speed = cap; }   // Autopilot Settings: cruise speed cap
     const o = this._res;
     o.yaw = lim(P.yaw, out.yaw, TUNE.yawSlew * dt); o.climb = lim(P.climb, out.climb, TUNE.climbSlew * dt);
     o.speed = out.speed < P.speed ? out.speed : lim(P.speed, out.speed, TUNE.accelSlew * dt);   // braking is never delayed
@@ -1521,7 +1547,7 @@ export class Autopilot {
       `HULL ${f0(t.hull)}  AMMO ${t.ammo}  ROCKETS ${t.rockets}  ROUTE ${t.route}`,
       `CONTACTS ${t.contacts.length} (THREATS ${t.threats}): ${c}`,
       this.active && this.shot ? `FIRE: ${this.shot.kind} ${this.shot.d.toFixed(0)}m LOCK ${this.shot.lockFrames}f LEAD ${this.shot.lead.toFixed(1)}m MISS ${this.shot.latMiss.toFixed(2)}/${this.shot.vertMiss.toFixed(2)}${this.shot.onTarget ? ' ON' : ''}${this.shot.clearShot ? '' : ' BLOCKED'}${this.shot.fire ? ' FIRING' : ''}` : 'FIRE: no target',
-      this.active ? `PILOT [${this.mission}${this.noFrontier ? ' NO-FRONTIER' : ''}${this.exposed ? ' UNDER FIRE' : ''}]: ${this.why}${this.plan ? `  GOAL ${this.tileCenter(this.plan.goal).x.toFixed(0)},${this.tileCenter(this.plan.goal).z.toFixed(0)}  TILES ${this.plan.tiles.length}  LEG ${this.plan.k + 1}/${this.plan.wps.length}` : ''}${this.cmd ? `  ERR ${Math.round(this.cmd.err * 180 / Math.PI)}deg  VDES ${this.cmd.v.toFixed(1)}  LOOK ${this.cmd.L.toFixed(1)}m` : ''}${this.scan ? '  SCANNING' : ''}` : 'PILOT: off'
+      this.active ? `PILOT [${this.terminal ? 'TERMINAL_IMPACT' : (this.resupply ? 'RESUPPLY' : this.mission)}${this.noFrontier ? ' NO-FRONTIER' : ''}${this.exposed ? ' UNDER FIRE' : ''}]: ${this.why}${this.plan ? `  GOAL ${this.tileCenter(this.plan.goal).x.toFixed(0)},${this.tileCenter(this.plan.goal).z.toFixed(0)}  TILES ${this.plan.tiles.length}  LEG ${this.plan.k + 1}/${this.plan.wps.length}` : ''}${this.cmd ? `  ERR ${Math.round(this.cmd.err * 180 / Math.PI)}deg  VDES ${this.cmd.v.toFixed(1)}  LOOK ${this.cmd.L.toFixed(1)}m` : ''}${this.scan ? '  SCANNING' : ''}` : 'PILOT: off'
     ].join('\n');
   }
 
@@ -1767,6 +1793,63 @@ export class Autopilot {
     return tiles.reverse();
   }
 
+  // ---- zero-ammo fallback. Route distance (metres) to the nearest primary target, or -1 when there is no route yet. Sets this._termTgt.
+  _findTargetDist() {
+    const g = this.g, t = this.t, G = GRID_SIZE, GG = G * G, goals = this._hgSet;
+    goals.clear();
+    let near = null, nd = Infinity;
+    for (let k = 0; k < g.targets.length; k++) {
+      const tg = g.targets[k]; if (!tg.active) continue;
+      const d = Math.hypot(tg.pos.x - t.x, tg.pos.z - t.z); if (d < nd) { nd = d; near = tg; }
+      const i = this.tileOf(tg.pos); if (i < 0) continue;
+      const c = i % GG, x = c % G, z = (c / G) | 0, f0 = i - c;
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, zz = z + dz; if ((dx || dz) && xx >= 0 && zz >= 0 && xx < G && zz < G) goals.add(f0 + zz * G + xx); }
+    }
+    this._termTgt = near;
+    if (!goals.size) return -1;
+    const end = this.pathGoal(t.node, this._goalHunt);
+    return end < 0 ? -1 : this._S.dist[end] * CELL_SIZE;
+  }
+
+  // Route distance (metres) to the nearest seen ammo crate, or -1. Sets this._ammoObj.
+  _findAmmo() {
+    const g = this.g, t = this.t, goals = this._pickGoals;
+    if (!this.pickTried) this.pickTried = new Set();
+    goals.clear();
+    for (let i = 0; i < g.pickups.length; i++) {
+      const p = g.pickups[i];
+      if (p.type !== 'AMMO' || !p.active || !p._seen || this.pickTried.has(p)) continue;
+      const c = this.tileOf(p.pos); if (c >= 0 && !goals.has(c)) goals.set(c, p);
+    }
+    if (!goals.size) return -1;
+    const end = this.pathGoal(t.node, this._goalPick, TUNE.resupplyMaxCost);
+    if (end < 0) return -1;
+    this._ammoObj = goals.get(end);
+    return this._S.dist[end] * CELL_SIZE;
+  }
+
+  // Empty magazine with primary targets left. 0: carry on with the ladder (no route to a target or crate yet: explore), 1: RESUPPLY (this._cand.obj = the crate),
+  // 2: TERMINAL_IMPACT (a HUNT that ends in a full-speed run). A started RESUPPLY or TERMINAL_IMPACT is kept, so the choice does not flip each second.
+  _zeroAmmoPlan(t, nActive, cur) {
+    const g = this.g, C = this._cand;
+    if (nActive <= 0 || t.node < 0 || g.gunAmmo > TUNE.zeroAmmoRounds) return 0;
+    if (cur === 'HUNT' && this.terminal) return 2;
+    if (cur === 'PICKUP' && this.resupply && this.pickObj && this.pickObj.active && !this.pickTried.has(this.pickObj) && t.fuel > TUNE.ammoFuelReserve) { C.obj = this.pickObj; return 1; }
+    const dT = this._findTargetDist();
+    const dA = g.autoPrefs.resupplyOnEmpty ? this._findAmmo() : -1, crate = dA >= 0 ? this._ammoObj : null;
+    const perM = t.burnCruise > 0 && t.cruise > 0 ? t.burnCruise / t.cruise : 0;       // % fuel per metre at cruise
+    if (dT < 0) {                                                                       // no route to a target yet: only a crate is worth going for
+      if (crate && t.fuel - perM * dA >= TUNE.ammoFuelReserve) { C.obj = crate; return 1; }
+      return 0;
+    }
+    if (!crate) return 2;                                                               // no reachable crate (or resupply switched off)
+    const tg = this._termTgt, dAT = tg ? Math.hypot(crate.pos.x - tg.pos.x, crate.pos.z - tg.pos.z) * TUNE.ammoDetourFactor : 0;
+    const fuelAfter = t.fuel - perM * (dA + dAT);                                       // fuel left after the crate and the run to the target
+    const strikeNow = nActive === 1 && dT < dA * TUNE.termNearFactor && t.rockets > 1;
+    if (!strikeNow && fuelAfter >= TUNE.ammoFuelReserve && (dA <= dT * TUNE.ammoFarFactor || (nActive > 1 && t.rockets <= 2))) { C.obj = crate; return 1; }
+    return 2;
+  }
+
   // ---- tier 5 (and the fuel emergency): a seen pickup worth fetching, nearest by route. Sets this._cand.obj.
   _findPickup(energyOnly) {
     const g = this.g, t = this.t;
@@ -1807,6 +1890,7 @@ export class Autopilot {
   _findLaserBox(visibleOnly, only, cap) {
     const g = this.g, t = this.t, L = this._boxList;
     L.length = 0;
+    if (g.gunAmmo <= 0) return -1;                                         // a switch box needs rounds
     if (!this.boxTried) this.boxTried = new Set();
     if (only) { if (this._boxLive(only)) L.push(only); }
     else for (let k = 0; k < this.knownBoxes.length; k++) { const l = this.knownBoxes[k]; if (this._boxLive(l) && (!visibleOnly || l.boxVis)) L.push(l); }
@@ -1890,6 +1974,7 @@ export class Autopilot {
   // Nearest reachable firing spot: tier 3 (turrets + sentries) or tier 4 (barrels). Sets this._cand.obj / .kind.
   _findAttack(tier, cap) {
     const g = this.g, t = this.t, goals = this._atkGoals, now = t.time;
+    if (g.gunAmmo <= 0) return false;                                      // nothing to shoot with
     goals.clear(); this._atkKind.clear();
     if (tier === 'ENGAGE') {
       for (let k = 0; k < this.knownList.length; k++) { const o = this.knownList[k]; if (o.active && !this._ignored(o, now)) this._addAttackSpots('CIWS', o); }

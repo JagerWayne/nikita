@@ -609,7 +609,7 @@ export const flightMethods = {
       else if (manual) this.autoStop('AUTOPILOT OFF — MANUAL CONTROL');
       else {
         const a = this.pilot.done ? { yaw: 0, climb: 0, speed: 0 } : this.pilot.steer(dt);   // nothing left to do: hold position (it keeps re-checking)
-        const wantDash = !this.pilot.done && this.pilot.dash && !a.homing;              // tunnel: hover off, fly on; hover back on when it ends
+        const wantDash = !this.pilot.done && this.pilot.dash && (!a.homing || this.pilot.terminal);              // tunnel: hover off, fly on; hover back on when it ends
         if (wantDash !== Boolean(m.dash)) { m.dash = wantDash; m.hover = !wantDash; }
         m.ramp = wantDash && this.pilot.ramp;                                           // ramp climb: the nose follows the slope
         if (a.homing && this.homingLocked) { m.autoSpeed = a.speed; mouseYaw = 0; }    // lock-on run: the game's homing steers, the pilot sets the speed

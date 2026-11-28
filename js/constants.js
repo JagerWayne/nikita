@@ -190,7 +190,8 @@ export const AUTO_PREF_DEFS = Object.freeze({
   reconSec:    { min: 2, max: 10, step: 1, def: 4 },      // seconds of 360 sweep at the shooter's position before giving up
   traceLaser:  { def: true },       // a laser barrier seen without its switch box: follow it to the nearest end to find the box
   coverPeek:   { def: true },       // sustained fire from the unit being engaged: duck behind the nearest corner for ~1.2 s
-  saveAmmo:    { def: true }        // keep the last 10 rounds for defense units and laser boxes (no barrel clearing)
+  saveAmmo:    { def: true },       // keep the last 10 rounds for defense units and laser boxes (no barrel clearing)
+  resupplyOnEmpty: { def: true }    // magazine empty: fetch a seen ammo crate first when fuel and distance allow, else run the primary target down at full speed
 });
 export const AUTO_PRESETS = Object.freeze({
   BALANCED: {},
@@ -291,6 +292,13 @@ export const AUTOPILOT_TUNING = Object.freeze({
   rampSlope: 0.3, rampPitchGain: 0.25, rampPitchMax: 0.5, rampSpeed: 12, rampCoast: 4,   // ramp climb (hover off): slope = rise / run of a ramp, pitch = atan(slope) + gain * height error (rad), run speed, metres past the ramp's end it may still brake over
   rampMinRise: 0.5, rampLevelOut: 0.25, rampErr: 0.3, rampHoldErr: 0.5,                 // hover goes off with this much height still to climb, comes back at the top below this height; heading error limits (rad)
   shaftLineUp: 4,                             // within this distance of a tunnel mouth, hold its height (and crawl until there)
+  // --- zero-ammo fallback: RESUPPLY (fetch an ammo crate) or TERMINAL_IMPACT (full-speed run at a primary target)
+  zeroAmmoRounds: 0,                          // at or below this many rounds the magazine counts as empty
+  ammoFuelReserve: 15,                        // % fuel that must be left after the crate detour and the run to the target
+  ammoFarFactor: 1.6, termNearFactor: 0.75,   // a crate up to 1.6 x the target's distance is still worth the detour; with one target left and it under 0.75 x the crate's distance, strike at once
+  ammoDetourFactor: 1.25,                     // crate -> target leg: straight-line distance times this
+  resupplyMaxCost: 140,                       // route cost (tiles) a crate may be away
+  terminalYawDeg: 18, terminalAltTol: 3, terminalClear: 12, terminalBoostMin: 15,   // dash starts within 18 deg of the target, within 3 m of its height, with 12 m clear ahead (or the distance to it, less 5 m); overdrive speed with more than 15% boost
   // --- fire control
   aimYawGain: 4.6, aimYawDamp: 0.5, aimClimbGain: 2.2, aimSpeedCap: 2.8,   // steer onto the lead point (snappy, rate-damped so the nose settles) and slow down, but only once the contact is in clear sight and inside aimCapRange
   aimCapRange: 18,                            // aim override and the aimSpeedCap apply only with a clear line and inside this range (m; barrels keep their own fire range); before that the route's speed and heading stay

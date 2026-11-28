@@ -40,6 +40,14 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.10: empty magazine: resupply or strike, and power-ups on the map
+
+- With the magazine empty and primary targets left, the autopilot now chooses between two plans instead of idling at defences it cannot shoot. RESUPPLY: it flies to a seen ammo crate first, when fuel after the detour and the run to the target stays above 15%, and the crate is no more than 1.6 times as far as the target (or several targets remain and rockets are down to 2). TERMINAL IMPACT: no crate in reach, too little fuel for the detour, or one target left that is much closer than the crate: it runs the target down at full speed. A new Autopilot Settings switch, "Resupply when the magazine is empty", turns the crate detour off.
+- In a terminal run, once the target is in clear sight, within 18 degrees of the nose and at its height, the autopilot drops out of hover into a dash at top speed (overdrive while boost is above 15%) and keeps it to the proximity fuze, with no braking for standoff, aim cap or walls. The debug read-out and the log show TERMINAL_IMPACT / RESUPPLY.
+- Switch boxes, turret and sentry fights are skipped while the magazine is empty.
+- The radar and the full-screen map now mark power-ups the thermal sensor has shown: a diamond in the pickup's colour (letters on the big map: A ammo, R rockets, B boost, + repair, S stealth, O overcharge, D fuel dock).
+- Same seed plays out identically at 60 Hz and 120 Hz.
+
 ## v3.5.9: autopilot stops sitting idle at firing spots, switch boxes and barrier ends
 
 - When fire control gives up on the unit or barrel the pilot is flying to, the pilot drops that task at once and picks the next one, instead of flying to its firing spot and sitting there until the 12 s timeout. Contacts fire control gave up on are skipped by the task search for the same 20 s.

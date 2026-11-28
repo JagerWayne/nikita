@@ -7,6 +7,10 @@ import { _v1, _v2, gridToWorldX, gridToWorldZ } from './math.js';
 // preallocated line-dash patterns: setLineDash with an array literal allocates on every call, every frame
 const DASH_LEAD = [3, 4], DASH_NONE = [], DASH_6 = [6, 6], DASH_4 = [4, 4], DASH_43 = [4, 3], DASH_24 = [2, 4], DASH_3 = [3, 3];
 
+// power-up map marks: colour and letter by pickup type (colours match the pickups themselves; DOCK is the hidden fuel recharge dock)
+const PICKUP_MARK = { AMMO: ['#ffdd55', 'A'], ROCKETS: ['#ffaa00', 'R'], BOOST: ['#00e5ff', 'B'], REPAIR: ['#44ff88', '+'], STEALTH: ['#aa66ff', 'S'], OVERCHARGE: ['#ff3344', 'O'], DOCK: ['#7fe8ff', 'D'] };
+const PICKUP_MARK_OTHER = ['#ffffff', '?'];
+
 const RADAR_HALF = GRID_SIZE * 0.5;   // radar / map world -> cell: (world / CELL_SIZE + RADAR_HALF) * scale
 const HEADING_DIRS = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
 
@@ -450,6 +454,23 @@ export const hudMethods = {
     }
     ctx.globalAlpha = 1;
 
+    // power-ups the thermal sensor has shown (they stay marked once seen): a filled diamond in the pickup's colour, with its letter on the big map
+    const pr = k > 1 ? 3.6 : 2.8;
+    for (let iP = 0, aP = this.pickups; iP < aP.length; iP++) {
+      const pk = aP[iP];
+      if (!pk.active || !(pk._seen || pk.mesh.userData._tv)) continue;
+      const mk = PICKUP_MARK[pk.type] || PICKUP_MARK_OTHER;
+      ctx.globalAlpha = this.floorOfY(pk.pos.y) === curF ? 1 : 0.05;
+      const px = ((pk.pos.x) / CELL_SIZE + RADAR_HALF) * scale, pz = ((pk.pos.z) / CELL_SIZE + RADAR_HALF) * scale;
+      ctx.fillStyle = mk[0];
+      ctx.beginPath();
+      ctx.moveTo(px, pz - pr); ctx.lineTo(px + pr, pz); ctx.lineTo(px, pz + pr); ctx.lineTo(px - pr, pz);
+      ctx.closePath();
+      ctx.fill();
+      if (k > 1) { ctx.font = 'bold 9px Consolas, monospace'; ctx.textAlign = 'left'; ctx.fillText(mk[1], px + pr + 2, pz + 3); }
+    }
+    ctx.globalAlpha = 1;
+
     for (let iT = 0, aT = this.targets; iT < aT.length; iT++) {
       const t = aT[iT];
       if (!t.active) continue;
@@ -764,7 +785,7 @@ export const hudMethods = {
     const G = P.gate, sh = P.shot;
     const sub = G ? (G.phase === 'GO' ? '(GATE_GO)' : (G.waitT > 0 ? '(GATE_WAIT)' : '(GATE_APPROACH)')) : (P.boxWait ? '(BOX_WAIT)' : (P.scan ? '(SCAN)' : (P.engT && P.engT.atSpot ? '(AT_SPOT)' : (P.dockHold ? '(DOCK)' : ''))));
     const fire = sh ? `${sh.kind} ${Math.round(sh.d)}m${this.gunHeld ? ' FIRING' : ''}` : (this.gunHeld ? 'GUN' : 'NONE');
-    return `t=${this.missionTime.toFixed(1)}s SEC${String(this.level).padStart(2, '0')}:${this.seedStr} POS(${m.pos.x.toFixed(1)},${m.pos.y.toFixed(1)},${m.pos.z.toFixed(1)}) SPD=${m.currentSpeed.toFixed(1)} HDG=${Math.round(P.t.heading)} FUEL=${Math.round(P.t.fuel)}% HULL=${Math.round(m.hull)} PILOT=${P.mission}${sub} FIRE=${fire}`;
+    return `t=${this.missionTime.toFixed(1)}s SEC${String(this.level).padStart(2, '0')}:${this.seedStr} POS(${m.pos.x.toFixed(1)},${m.pos.y.toFixed(1)},${m.pos.z.toFixed(1)}) SPD=${m.currentSpeed.toFixed(1)} HDG=${Math.round(P.t.heading)} FUEL=${Math.round(P.t.fuel)}% HULL=${Math.round(m.hull)} PILOT=${P.terminal ? 'TERMINAL_IMPACT' : (P.resupply ? 'RESUPPLY' : P.mission)}${sub} FIRE=${fire}`;
   },
 
   // header + the buffered lines, oldest first
