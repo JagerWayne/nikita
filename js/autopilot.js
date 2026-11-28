@@ -79,7 +79,7 @@ export class Autopilot {
     // tactical behaviours (Autopilot Settings): scalar state only, filled in place
     this.reconOn = false; this.reconObj = null; this.reconX = 0; this.reconY = 0; this.reconZ = 0; this.reconTimer = 0; this.reconPhase = 0; this.reconTravelT = 0;
     this.reconAcc = 0; this.reconLast = 0; this._reconGoal = -1; this._goalRecon = (i) => this._nearTile(i, this._reconGoal, TUNE.reconNear);
-    this.trLaser = null; this.trTried = 0; this.trSide = 0; this.trEnd = 0; this.trSweepT = 0; this.trAcc = 0; this.trLast = 0; this.trDone = new Set(); this.trA1 = Infinity; this.trA2 = Infinity;
+    this.trLaser = null; this.trTried = 0; this.trSide = 0; this.trEnd = 0; this.trEx = 0; this.trEz = 0; this.trSweepT = 0; this.trDone = new Set(); this.trA1 = Infinity; this.trA2 = Infinity;
     this._trGoal = -1; this._goalTr = (i) => this._nearTile(i, this._trGoal, 1);
     this.coverT = 0; this.coverHold = 0; this.coverRepick = 0; this.coverObj = null; this.coverX = 0; this.coverZ = 0; this.coverCool = 0; this.incObj = null; this.incN = 0; this.incT0 = -99;
     this._W = new Float64Array(7); this._ord = new Int8Array(7); this._ordN = 0; this._ordRev = -1;   // task weights and their order (rebuilt when the settings change)
@@ -680,13 +680,22 @@ export class Autopilot {
         else { this._holdStuck(t); this.why = 'RECON: SWEEPING FOR THE SHOOTER'; return this.fire(dt, this.mk(1, clamp1((g.autoNodeAlt(t.node >= 0 ? t.node : 0) - t.y) * 1.4), 0)); }
       } else if ((this.reconTravelT += dt) > TUNE.reconTravelMax) this._reconEnd('AUTOPILOT: RECON — SHOOTER OUT OF REACH');
     }
-    // --- laser trace: at a barrier end, sweep until the switch box shows up (then LASER_SWITCH takes over) or try the other end
+    // --- laser trace, no mapped route toward a barrier end yet: fly at it for traceProbe s (the lidar maps the way) until the switch box shows up
+    // (then LASER_SWITCH takes over) or a route appears. No spinning: thermal sees a box by range and line of sight, whatever the heading.
     if (this.trSweepT > 0 && this.mission === 'LASER_TRACE') {
       const L = this.trLaser;
       this.trSweepT -= dt;
       if (!L || L.disabled || L._apKnown) { this.trSweepT = 0; this._decT = 0; }
       else if (this.trSweepT <= 0) { this.plan = null; this.replanT = 0; if ((this.trTried & 3) === 3) this._traceEnd(L, 'AUTOPILOT: NO SWITCH AT EITHER END OF THE BARRIER'); }
-      else { this._holdStuck(t); this.why = 'LASER TRACE: LOOKING FOR THE SWITCH'; return this.fire(dt, this.mk(1, clamp1((g.autoNodeAlt(t.node >= 0 ? t.node : 0) - t.y) * 1.4), 0)); }
+      else {
+        const err = wrapAngle(Math.atan2(-(this.trEx - t.x), -(this.trEz - t.z)) - t.yaw);
+        const a = Math.min(TUNE.brakeCap, TUNE.brakeFrac * t.brakeMax);
+        let v = TUNE.traceProbeSpeed;
+        if (t.fan) v = Math.min(v, Math.max(t.fan[2] > 3 ? TUNE.crawlSpeed : 0, Math.sqrt(2 * a * Math.max(0, t.fanW - TUNE.fanMargin))));
+        v *= Math.max(TUNE.turnSpeedFloor, Math.min(1, 1 - Math.abs(err)));
+        this._holdStuck(t); this.why = 'LASER TRACE: MAPPING TOWARD THE END';
+        return this.fire(dt, this.avoid(this.mk(clamp1(TUNE.yawGain * err - TUNE.yawDamp * t.yawRate), clamp1((g.autoNodeAlt(t.node >= 0 ? t.node : 0) - t.y) * 1.4), Math.max(0, v))));
+      }
     }
     // --- 360 scan where unexplored tiles are still around
     if (this.scan) {
@@ -752,7 +761,7 @@ export class Autopilot {
       if (P.waypoint) { this.wpArrived(); return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.recon) { this.reconPhase = 1; this.reconAcc = 0; this.reconLast = t.yaw; this.why = 'RECON: SWEEPING FOR THE SHOOTER'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.trace && P.approach) { this.replanT = 0; this.why = 'LASER TRACE: MAPPING TOWARD THE END'; return this.fire(dt, this.mk(0, 0, 0)); }
-      if (P.trace) { this.trSweepT = TUNE.traceSweep; this.trAcc = 0; this.trLast = t.yaw; this.why = 'LASER TRACE: LOOKING FOR THE SWITCH'; return this.fire(dt, this.mk(0, 0, 0)); }
+      if (P.trace) { this._traceAtEnd(this.trLaser); return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.laser) { this._bwObj.t = 0; this.boxWait = this._bwObj; this.why = 'SHOOTING A LASER SWITCH BOX'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.pickup && P.pickup.type === 'DOCK') { this._dhObj.pk = P.pickup; this._dhObj.t = 0; this.dockHold = this._dhObj; this.why = 'RECHARGING AT A FUEL DOCK'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.pickup) { this.pickTried.add(P.pickup); this.mission = 'EXPLORE'; this.replanT = 0; return this.fire(dt, this.mk(0, 0, 0)); }
@@ -1110,13 +1119,20 @@ export class Autopilot {
     if (msg) this.g.pushFeed(msg, 'amber');
   }
 
+  // Arrived at a mapped barrier end and no switch box is in sight (thermal sees it by range and line of sight, so turning on the spot adds nothing):
+  // that end is done; plan to the other end at once, or finish the trace when both are done.
+  _traceAtEnd(L) {
+    this.plan = null; this.replanT = 0;
+    if ((this.trTried & 3) === 3) this._traceEnd(L, 'AUTOPILOT: NO SWITCH AT EITHER END OF THE BARRIER');
+  }
+
   // Route to the nearer (by route cost) untried end of the barrier, on the rocket's side of the beam.
   newTracePlan() {
     const g = this.g, t = this.t, L = this.trLaser, G = GRID_SIZE, GG = G * G;
     if (!L || L.disabled || L._apKnown) { this._traceEnd(null, null); return; }
     if (t.node < 0) { this.plan = null; this.replanT = 0.5; this.why = 'NO POSITION FIX'; return; }
     const f0 = ((t.node / GG) | 0) * GG, zW = L.z + this.trSide * TUNE.traceOff;
-    let bestEnd = -1, bestCost = Infinity, bestK = 0;
+    let bestEnd = -1, bestCost = Infinity, bestK = 0, ba1 = Infinity, ba2 = Infinity;   // ba1 / ba2: how close the approach to each unmapped end would get
     for (let k = 1; k <= 2; k++) {
       if (this.trTried & k) continue;
       const xW = k === 1 ? L.xMin + CELL_SIZE * 0.5 : L.xMax - CELL_SIZE * 0.5, gx = worldToGridX(xW), gz = worldToGridZ(zW);
@@ -1136,7 +1152,7 @@ export class Autopilot {
         }
         const prev = k === 1 ? this.trA1 : this.trA2;
         if (end < 0 || ba >= prev - 0.5) { this.trTried |= k; continue; }
-        if (k === 1) this.trA1 = ba; else this.trA2 = ba;
+        if (k === 1) ba1 = ba; else ba2 = ba;
         cost += ba * 4;                                                  // a mapped end is preferred over an approach
         if (cost < bestCost) { bestCost = cost; bestEnd = end; bestK = -k; }
         continue;
@@ -1146,12 +1162,18 @@ export class Autopilot {
     if (bestEnd < 0) { this._traceEnd(L, 'AUTOPILOT: LASER BARRIER ENDS OUT OF REACH'); return; }
     const approach = bestK < 0; bestK = Math.abs(bestK);
     if (!approach) this.trTried |= bestK;                                 // a mapped end is visited once; an approach may be repeated while it gains ground
+    else if (bestK === 1) this.trA1 = ba1; else this.trA2 = ba2;          // the closeness of an approach is recorded only when it is the one taken
     this.trEnd = bestK;
     // rebuild the winning route (the scratch holds the last search)
     this._trGoal = bestEnd; const end = this.pathGoal(t.node, this._goalTr, TUNE.traceMaxCost);
     const tiles = end >= 0 ? this.tilesTo(end, t.node) : null;
     if (!tiles) { this._traceEnd(L, null); return; }
-    if (!tiles.length) { this.plan = null; this.trSweepT = TUNE.traceSweep; this.trAcc = 0; this.trLast = t.yaw; return; }
+    if (!tiles.length) {
+      this.plan = null;
+      if (approach) { this.trSweepT = TUNE.traceProbe; this.trEx = bestK === 1 ? L.xMin + CELL_SIZE * 0.5 : L.xMax - CELL_SIZE * 0.5; this.trEz = zW; }   // the end is not mapped and we already stand at the nearest known tile: fly at it, no spin
+      else this._traceAtEnd(L);                                                                                                                                                                           // standing at a mapped end: the box is not in sight from here, go straight on to the other end
+      return;
+    }
     this.plan = { goal: end, tiles, wps: this.smooth(tiles), k: 0, t0: t.time, alt0: t.y, trace: true, approach };
     g.xroute = tiles.slice(); this.why = (bestK === 1 ? 'LASER TRACE: TO THE LEFT END' : 'LASER TRACE: TO THE RIGHT END') + (approach ? ' (MAPPING)' : '');
   }
@@ -1436,7 +1458,12 @@ export class Autopilot {
     // has not fired a single round within giveUpAfter is dropped however it moves, so the pilot never sits in a lock that cannot fire.
     if ((best.d > aimRange && F.prevD - best.d > TUNE.closeRate * dt) || (F.fired > 0 && vertMiss > TUNE.giveUpClimbMiss && Math.abs(t.vSpeed) > TUNE.giveUpClimbSpeed)) F.since += dt;
     F.prevD = best.d;
-    if (t.time - F.since > TUNE.giveUpAfter) { g.logEvent('LOCK', `GIVE UP ${best.kind} FIRED=${F.fired}`); this.ignoreUntil.set(best.obj, t.time + TUNE.ignoreFor); F.tgt = null; return out; }   // give up for ignoreFor s
+    if (t.time - F.since > TUNE.giveUpAfter) {
+      g.logEvent('LOCK', `GIVE UP ${best.kind} FIRED=${F.fired}`); this.ignoreUntil.set(best.obj, t.time + TUNE.ignoreFor); F.tgt = null;   // give up for ignoreFor s
+      if (this.engT && this.engT.tu === best.obj) { this.turretIgnore.set(best.obj, t.time + TUNE.turretIgnoreFor); this.engT = null; this.mission = 'EXPLORE'; this.plan = null; this.replanT = 0; this._hz = null; this._decT = 0; }   // the mission target itself: no flying to (or sitting at) its firing spot
+      else if (this.boxLaser === best.obj) { this.boxWait = null; this.boxGoal = null; this.boxLaser = null; this.mission = 'EXPLORE'; this.plan = null; this.replanT = 0; this._hz = null; this._decT = 0; }
+      return out;
+    }
     // strict direct line of sight: from the rocket to the predicted aim point AND to the contact itself, and no barrel in the way. A contact
     // seen only through a wall (thermal / penetration sensors, _tv) is never shot at. A switch box sits flush in a wall: a clear line to
     // either its relay point or the lead point is enough.
@@ -1444,7 +1471,10 @@ export class Autopilot {
     const sight = isBox ? (g.los3(t.x, t.y, t.z, aimPX, aimPY, aimPZ) || g.los3(t.x, t.y, t.z, best.x, best.y, best.z))
       : (g.los3(t.x, t.y, t.z, aimPX, aimPY, aimPZ) && g.los3(t.x, t.y, t.z, best.x, best.y, best.z));
     const clearShot = sight && !blocked;
-    if (!this.gate && clearShot && best.d <= aimRange) {   // never while crossing a gate: its command is exact and unthrottled
+    // at (or within boxPriorityRange of) its switch box the nose belongs to the box: no other contact may steer it
+    const bx = this.mission === 'LASER_SWITCH' ? this.boxLaser : null;
+    const holdForBox = !!(bx && best.obj !== bx && (this.boxWait || Math.hypot(bx.relayPos.x - t.x, bx.relayPos.z - t.z) < TUNE.boxPriorityRange));
+    if (!this.gate && !holdForBox && clearShot && best.d <= aimRange) {   // never while crossing a gate (its command is exact and unthrottled) or while the box owns the nose
       out.yaw = clamp1(TUNE.aimYawGain * yawErr - TUNE.aimYawDamp * t.yawRate);
       out.climb = clamp1(TUNE.aimClimbGain * (aimY - t.y) - TUNE.climbDamp * t.vSpeed);
       out.speed = Math.min(out.speed, TUNE.aimSpeedCap);
@@ -1757,7 +1787,10 @@ export class Autopilot {
   }
 
   // ---- tier 2: laser switch boxes. A goal tile is one (floor 0) from which thermal sees a candidate box.
-  _boxLive(l) { return !!(l && !l.disabled && l.relayActive && l.lockRef && l.lockRef.active && !(this.boxTried && this.boxTried.has(l))); }
+  // a contact fire control gave up on (ignoreUntil) or a unit the pilot gave up on (turretIgnore) is not a task for the mission ladder either
+  _ignored(o, now) { return (this.ignoreUntil && (this.ignoreUntil.get(o) || 0) > now) || (this.turretIgnore.get(o) || 0) > now; }
+
+  _boxLive(l) { return !!(l && !l.disabled && l.relayActive && l.lockRef && l.lockRef.active && !(this.boxTried && this.boxTried.has(l)) && !(this.ignoreUntil && (this.ignoreUntil.get(l) || 0) > this.t.time)); }
 
   _isBoxSpot(i) {
     if (i >= GRID_SIZE * GRID_SIZE) return false;
@@ -1778,7 +1811,7 @@ export class Autopilot {
     if (only) { if (this._boxLive(only)) L.push(only); }
     else for (let k = 0; k < this.knownBoxes.length; k++) { const l = this.knownBoxes[k]; if (this._boxLive(l) && (!visibleOnly || l.boxVis)) L.push(l); }
     if (!L.length) return -1;
-    this._boxReach = Math.max(8, g.lidarParams().thermal * 0.8);
+    this._boxReach = Math.max(8, Math.min(g.lidarParams().thermal * 0.8, FIRE_SPEC['LASER BOX'].range - TUNE.boxRangeMargin));   // a firing spot is only useful inside the gun's range
     const end = this.pathGoal(t.node, this._goalBox, cap ? Math.min(cap, TUNE.laserMaxCost) : TUNE.laserMaxCost);
     if (end >= 0) this._cand.obj = this._boxHit;
     return end;
@@ -1804,7 +1837,7 @@ export class Autopilot {
 
   _attackValid() {
     const E = this.engT;
-    return !!(E && this._alive(E.kind, E.tu) && this.t.time - E.t0 < TUNE.engageMax && !((this.turretIgnore.get(E.tu) || 0) > this.t.time));
+    return !!(E && this._alive(E.kind, E.tu) && this.t.time - E.t0 < TUNE.engageMax && !this._ignored(E.tu, this.t.time));
   }
 
   // a barrel's blast and everything it would chain into must not reach the rocket
@@ -1856,14 +1889,14 @@ export class Autopilot {
 
   // Nearest reachable firing spot: tier 3 (turrets + sentries) or tier 4 (barrels). Sets this._cand.obj / .kind.
   _findAttack(tier, cap) {
-    const g = this.g, t = this.t, goals = this._atkGoals, ig = this.turretIgnore, now = t.time;
+    const g = this.g, t = this.t, goals = this._atkGoals, now = t.time;
     goals.clear(); this._atkKind.clear();
     if (tier === 'ENGAGE') {
-      for (let k = 0; k < this.knownList.length; k++) { const o = this.knownList[k]; if (o.active && !((ig.get(o) || 0) > now)) this._addAttackSpots('CIWS', o); }
-      for (let k = 0; k < this.knownSentries.length; k++) { const o = this.knownSentries[k]; if (o.active && !o.dying && !((ig.get(o) || 0) > now)) this._addAttackSpots('SENTRY', o); }
+      for (let k = 0; k < this.knownList.length; k++) { const o = this.knownList[k]; if (o.active && !this._ignored(o, now)) this._addAttackSpots('CIWS', o); }
+      for (let k = 0; k < this.knownSentries.length; k++) { const o = this.knownSentries[k]; if (o.active && !o.dying && !this._ignored(o, now)) this._addAttackSpots('SENTRY', o); }
     } else {
       if (g.gunAmmo <= (g.autoPrefs.saveAmmo ? TUNE.ammoReserve : TUNE.reserveRounds)) return false;   // rounds are kept for threats (smart reserve: the last 10)
-      for (let k = 0; k < this.knownBarrels.length; k++) { const o = this.knownBarrels[k]; if (o.active && !((ig.get(o) || 0) > now)) this._addAttackSpots('BARREL', o); }
+      for (let k = 0; k < this.knownBarrels.length; k++) { const o = this.knownBarrels[k]; if (o.active && !this._ignored(o, now)) this._addAttackSpots('BARREL', o); }
     }
     if (!goals.size) return false;
     const mc = tier === 'ENGAGE' ? TUNE.engageMaxCost : TUNE.barrelMaxCost;

@@ -237,7 +237,9 @@ export const AUTOPILOT_TUNING = Object.freeze({
   oppMaxCost: 14,                               // opportunistic clearing: a secondary target is taken on the way only if its route costs at most this (tiles)
   tierSpread: 6,                                // priority score of a task = its default rank (7 explore .. 1 hunt) + spread * (weight - 1)
   reconTravelMax: 15, reconMaxCost: 120, reconNear: 1,   // recon: give up the flight after 15 s or 120 route tiles; stop within 1 tile of the shooter
-  traceMaxCost: 220, traceSweep: 3.5, traceOff: 3,      // laser trace: route cost cap, sweep at each end (s), stand-off from the beam line (m)
+  traceProbe: 1.5, traceProbeSpeed: 4.5,      // laser trace: with no mapped route toward a barrier end, face the end and fly at it (m/s, still limited by the clearance ahead) for this long so the lidar maps the way, instead of spinning on the spot
+  boxPriorityRange: 16, boxRangeMargin: 2,    // laser switch: inside this range of its box (or while waiting at the box) no other contact may steer the nose; firing spots lie at least this far inside the gun's range
+  traceMaxCost: 220, traceOff: 3,      // laser trace: route cost cap, sweep at each end (s), stand-off from the beam line (m)
   coverTime: 1.2, coverMax: 3.5, coverCool: 4, coverHits: 3, coverWindow: 2.5, coverRadius: 3,   // cover peek: hold once out of sight, longest duck, cooldown, rounds in the window that trigger it, search radius (tiles)
   ammoReserve: 10,                              // smart ammo reserve: rounds kept for defense units and laser boxes
   wpRetry: 6,                                   // s before a custom map waypoint that had no route is tried again

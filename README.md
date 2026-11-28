@@ -40,6 +40,13 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.9: autopilot stops sitting idle at firing spots, switch boxes and barrier ends
+
+- When fire control gives up on the unit or barrel the pilot is flying to, the pilot drops that task at once and picks the next one, instead of flying to its firing spot and sitting there until the 12 s timeout. Contacts fire control gave up on are skipped by the task search for the same 20 s.
+- Laser switch firing spots are chosen inside the gun's range (36 m, minus a 2 m margin) instead of up to 80% of thermal range, which is 48 m with a fully upgraded thermal sensor: the pilot used to wait at a spot where the box could not be shot. Within 16 m of its switch box, or while waiting at it, no other contact can pull the nose away.
+- Following a laser barrier no longer stops to spin 360 degrees: a box is seen by range and line of sight, so turning on the spot found nothing. At a barrier end with no box in sight it goes straight to the other end; toward an end that is not mapped yet it flies at it so the lidar maps the way. A bug that made it give up on the second end is fixed.
+- Same seed plays out identically at 60 Hz and 120 Hz.
+
 ## v3.5.8: flight log you can copy or save
 
 - A 250-line telemetry log runs all the time: every 0.5 s of autopilot flight (time, sector and seed, position, speed, heading, fuel, hull, pilot task and sub-state, fire state), plus state changes, pilot task and target changes, laser gate steps, locks and give-ups, and hull hits. The oldest lines are overwritten; a new sector starts a fresh log.
