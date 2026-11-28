@@ -323,23 +323,19 @@ export const hudMethods = {
     this.cStyle(E.fillSignal, 'width', `${Math.round(m.signal)}%`);
   },
 
-  // Gun lead pip: where to point the nose so a round meets the acquired / locked contact. Time of flight = distance / (GUN_SPEED +
-  // rocket speed), as fireGunRound launches it; the contact's velocity is measured from its sim positions on the game clock.
-  // Render path only, zero allocation (one record made once, scratch vectors from math.js).
+  // Gun lead pip: where to point the nose so a round meets a MOVING acquired / locked contact. Uses only the contact's own world velocity
+  // (sentries carry vx / vy / vz from the simulation; turrets, boxes and primary targets never move): lead = target + v * tof, with
+  // tof = distance / (GUN_SPEED + craft speed) as fireGunRound launches it. The craft's velocity is never subtracted. A contact slower
+  // than 0.5 m/s needs no lead, so no pip. Render path only, zero allocation (scratch vector from math.js).
   drawLeadPip(ctx, w, h, tsx, tsy, behind) {
     const m = this.missile, L = this.lockedEnemy, R = L && L.ref;
     if (!R || !R.active || behind) return;
+    const vx = R.vx || 0, vy = R.vy || 0, vz = R.vz || 0;
+    if (vx * vx + vy * vy + vz * vz < 0.25) return;
     const tx = R.pos.x, ty = R.pos.y + L.aimY, tz = R.pos.z;
     if (!this.los3(m.pos.x, m.pos.y, m.pos.z, tx, ty, tz)) return;
-    const T = this._lead || (this._lead = { ref: null, x: 0, y: 0, z: 0, t: 0, vx: 0, vy: 0, vz: 0 });
-    if (T.ref !== R) { T.ref = R; T.x = tx; T.y = ty; T.z = tz; T.t = this.gameClock; T.vx = T.vy = T.vz = 0; }
-    else if (this.gameClock > T.t + 1e-6) {
-      const dc = this.gameClock - T.t, k = 0.25;
-      T.vx += ((tx - T.x) / dc - T.vx) * k; T.vy += ((ty - T.y) / dc - T.vy) * k; T.vz += ((tz - T.z) / dc - T.vz) * k;
-      T.x = tx; T.y = ty; T.z = tz; T.t = this.gameClock;
-    }
     const dist = Math.hypot(tx - m.pos.x, ty - m.pos.y, tz - m.pos.z), tof = dist / (GUN_SPEED + (m.currentSpeed || 0));
-    _v1.set(tx + T.vx * tof, ty + T.vy * tof, tz + T.vz * tof).project(this.camera);
+    _v1.set(tx + vx * tof, ty + vy * tof, tz + vz * tof).project(this.camera);
     if (_v1.z > 1) return;
     const px = (_v1.x * 0.5 + 0.5) * w, py = (-_v1.y * 0.5 + 0.5) * h;
     if (px < 8 || px > w - 8 || py < 8 || py > h - 8) return;

@@ -40,6 +40,10 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.3.1: gun lead pip fix
+
+- The yellow gun lead pip now uses only the target's own movement. Sentries report their real velocity from the simulation; turrets, laser boxes and primary targets do not move. A contact slower than 0.5 m/s gets no pip (it needs no lead), and a walking sentry shows the pip ahead of where it is going.
+
 ## v3.3.0: glass HUD, seed links, daily challenge, camera feel, faster lock, dead-stick glide
 
 - **Cleaner HUD.** The speed and FUEL / EFF / BOOST / HULL / LINK gauges moved out of the centre to a small cluster beside the flight stick. The radar sits under the stats in the same dark-glass style. Alerts are one slim line under the compass, FIRE is a low 44 px pill, and the six action buttons are glass tiles with icons.

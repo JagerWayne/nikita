@@ -407,6 +407,8 @@ export const enemiesMethods = {
       sn.alertTimer = 3.2;
     };
 
+    for (let i = 0; i < this.sentries.length; i++) { const s = this.sentries[i]; s._px = s.pos.x; s._py = s.pos.y; s._pz = s.pos.z; }   // for the velocity below
+
     for (let i = 0; i < this.sentries.length; i++) {
       const s = this.sentries[i];
 
@@ -551,6 +553,13 @@ export const enemiesMethods = {
           s.walkPhase += dt * 7.5;
         }
       }
+    }
+
+    // world velocity of each sentry this step (m/s): read only by the HUD's gun lead pip, never by the simulation
+    for (let i = 0; i < this.sentries.length; i++) {
+      const s = this.sentries[i];
+      if (dt > 0 && s.active && !s.dying) { s.vx = (s.pos.x - s._px) / dt; s.vy = (s.pos.y - s._py) / dt; s.vz = (s.pos.z - s._pz) / dt; }
+      else { s.vx = 0; s.vy = 0; s.vz = 0; }
     }
 
     this.cStyle(this.el.alertBanner, 'display', anyAlert ? 'block' : 'none');
