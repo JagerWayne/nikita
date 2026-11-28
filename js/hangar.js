@@ -144,7 +144,7 @@ export class Hangar {
       this.renderer.toneMappingExposure = 1.05;
       this.renderer.setClearColor(0x030806, 1);
       this.gl = true;
-    } catch (_) { this.gl = false; this.renderer = null; }   // no second WebGL context: the panel still works
+    } catch { this.gl = false; this.renderer = null; }   // no second WebGL context: the panel still works
   }
 
   /* --------------------------------------------------------------- scene building --------------------------------------------------------------- */

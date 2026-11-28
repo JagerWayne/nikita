@@ -8,7 +8,7 @@ import {
   CARRY_CAP, CRUISE_THROTTLE, DAILY_LEVEL, DECOYS_PER_SECTOR, isDailySeed, sanitizeSeed, FIXED_DT, GRID_SIZE, GUN_CAP_MIN, HEAR_MIN, MAX_LEVELS,
   MAX_ROCKETS, MAX_SALVO, MAX_STEPS_PER_FRAME, POINTS_BONUS, POINTS_PER_PACKAGE, REWARD_BONUS
 } from './constants.js';
-import { _c1 } from './math.js';
+import { _c1, mulberry32 } from './math.js';
 import { createProceduralTextures } from './textures.js';
 import { VFXSystem } from './vfx.js';
 import { inputMethods } from './input.js';
@@ -57,6 +57,9 @@ export class NikitaGame {
     this.textures = createProceduralTextures();
     this.audio = new AudioEngine();
     this.vfx = new VFXSystem(this.scene);
+    this._loopFn = this.loop.bind(this);          // one bound callback for requestAnimationFrame (no closure per frame)
+    this.simRng = mulberry32(1);                  // the simulation's random stream; generateLevel() reseeds it per sector
+    this._actQ = new Uint8Array(16); this._actN = 0;   // queued tactical actions (input.js)
 
     this.levelGroup = new THREE.Group();
     this.scene.add(this.levelGroup);
@@ -191,7 +194,7 @@ export class NikitaGame {
     this.bulkheads = [];
     this.turrets = [];
     this.steamVents = [];
-    this.pendingBlasts = [];
+    this.pendingBlasts = []; this._pbFree = [];   // delayed blasts and their pooled records
 
     this.alertsTriggered = 0;
     this.sentriesNeutralized = 0;
@@ -344,7 +347,7 @@ export class NikitaGame {
 
     this.lastTime = performance.now();
     this.accumulator = 0;
-    requestAnimationFrame((t) => this.loop(t));
+    requestAnimationFrame(this._loopFn);
 
     // shared link: ?seed=XXXX&level=N prefills the title and starts that exact sector
     const lp = this.readLaunchParams();
@@ -355,7 +358,7 @@ export class NikitaGame {
       this.customSeedEntered = true;
       this.startSector(lp.level, lp.seed, false, true);
       this.pushFeed(`SHARED SECTOR — SEED ${lp.seed} · LEVEL ${lp.level}`, 'cyan');
-      try { history.pushState({ nk: 1 }, ''); } catch (_) {}
+      try { history.pushState({ nk: 1 }, ''); } catch {}
     }
   }
 
@@ -380,6 +383,7 @@ export class NikitaGame {
       return;
     }
 
+    this.drainActions();         // queued button / key actions, applied at the step boundary
     this.snapshotRenderPose();   // pose at the start of this step: the "previous" end of the render interpolation
 
     const effectiveDt = this.state === 'KILLCAM' ? dt * 0.25 : dt;
@@ -397,6 +401,7 @@ export class NikitaGame {
         this.blastMult = pb.mult || 1;
         this.triggerBlast(pb.pos, pb.radius, pb.power);
         this.checkSectorWon(pb.pos);
+        this._pbFree.push(pb);
       }
     }
 
@@ -535,12 +540,13 @@ export class NikitaGame {
       return;
     }
     this.paused = Boolean(flag);
+    if (this.paused) this.closeFullMap();                                // #map-overlay (z 55) would hide the pause modal (z 20)
     this.resetAllInputs();
     document.getElementById('pause-modal').style.display = this.paused ? 'flex' : 'none';
     if (this.state === 'READY') document.getElementById('fire-btn').style.display = this.paused ? 'none' : 'block';
     if (this.paused) this.refreshMenuLabels();
     if (this.paused && document.pointerLockElement) {
-      try { document.exitPointerLock(); } catch (_) {}
+      try { document.exitPointerLock(); } catch {}
     }
     this.updateTouchControlsVisibility();
   }
@@ -550,7 +556,7 @@ export class NikitaGame {
      ------------------------------------------------------------------------ */
   loop(now) {
     if (this.stopped) return;
-    requestAnimationFrame((t) => this.loop(t));
+    requestAnimationFrame(this._loopFn);
     const rawDt = Math.max(0, Math.min(0.05, (now - this.lastTime) * 0.001));   // never negative (the first rAF timestamp can be older than lastTime)
     this.lastTime = now;
 

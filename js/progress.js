@@ -21,7 +21,7 @@ export const progressMethods = {
   loadAutoPrefs() {
     const A = this.autoPrefs || (this.autoPrefs = {});
     let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(AUTO_PREFS_KEY) || 'null'); } catch (_) {}
+    try { saved = JSON.parse(localStorage.getItem(AUTO_PREFS_KEY) || 'null'); } catch {}
     if (!saved || typeof saved !== 'object') saved = {};
     for (const k of Object.keys(AUTO_PREF_DEFS)) A[k] = this.clampAutoPref(k, saved[k]);
     this.autoPrefsRev = (this.autoPrefsRev | 0) + 1;
@@ -29,7 +29,7 @@ export const progressMethods = {
   },
 
   saveAutoPrefs() {
-    try { localStorage.setItem(AUTO_PREFS_KEY, JSON.stringify(this.autoPrefs)); } catch (_) {}
+    try { localStorage.setItem(AUTO_PREFS_KEY, JSON.stringify(this.autoPrefs)); } catch {}
   },
 
   setAutoPref(key, val) {
@@ -126,7 +126,8 @@ export const progressMethods = {
     const t = this.gameClock;
     this.crackMat.emissiveIntensity = 0.62 + Math.sin(t * 3.2) * 0.22;
     const m = this.missile;
-    for (const pk of this.pickups) {
+    for (let iPk = 0, aPk = this.pickups; iPk < aPk.length; iPk++) {
+      const pk = aPk[iPk];
       if (!pk.active) continue;
       if (pk.type === 'DOCK') { this.updateDock(pk, dt); continue; }
       pk.mesh.position.y = pk.baseY + Math.sin(t * 2.2 + pk.phase) * 0.18;
@@ -218,11 +219,11 @@ export const progressMethods = {
         }
         for (const k of Object.keys(this.upg)) this.upg[k] = Math.max(0, Math.min(this.upgradeMax(k), Math.floor((d.upg && d.upg[k]) || 0)));
       }
-    } catch (_) {}
+    } catch {}
   },
 
   saveProgress() {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ credits: this.credits, upg: this.upg, best: this.sectorBest, dailyBest: this.dailyBest, lvl: this.contLvl || 0, seed: this.contSeed || '' })); } catch (_) {}
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ credits: this.credits, upg: this.upg, best: this.sectorBest, dailyBest: this.dailyBest, lvl: this.contLvl || 0, seed: this.contSeed || '' })); } catch {}
   },
 
   // Daily challenge result: best score and best clear time are kept separately; the 14 newest days are kept.
@@ -277,19 +278,19 @@ export const progressMethods = {
 
   // Erase the saved campaign (credits, upgrades, best scores, resume point, scan maps) but keep the settings; no reload.
   wipeSave() {
-    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(AUTO_MEM_KEY); localStorage.removeItem(XMAP_KEY); } catch (_) {}
+    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(AUTO_MEM_KEY); localStorage.removeItem(XMAP_KEY); } catch {}
     this.xgrid = null; this.xgridKey = null;
     this._autoMem = null;
     this.credits = 0; this.sectorBest = {}; this.dailyBest = {}; this.contLvl = 0; this.contSeed = '';
     for (const k of Object.keys(this.upg)) this.upg[k] = 0;
     this.syncRocketModel();
     this.lidarKey = null;
-    try { this.lidarMemory.clear(); } catch (_) {}
+    try { this.lidarMemory.clear(); } catch {}
     return new Promise((res) => {
       try {
         const go = () => { const rq = indexedDB.deleteDatabase('nikita-lidar'); rq.onsuccess = res; rq.onerror = res; rq.onblocked = res; };
         if (this._idb) { const p = this._idb; this._idb = null; p.then((db) => { db.close(); go(); }).catch(go); } else go();   // forget the closed handle so the next save reopens (and recreates) the database
-      } catch (_) { res(); }
+      } catch { res(); }
       setTimeout(res, 1500);
     });
   },
@@ -356,14 +357,14 @@ export const progressMethods = {
   // it does not work, a "game closed" screen replaces the game.
   // Wipe credits, upgrades, every saved lidar map and preferences on this device, then restart fresh.
   deleteSavedData() {
-    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem('nikita.prefs'); localStorage.removeItem(AUTO_PREFS_KEY); localStorage.removeItem(AUTO_MEM_KEY); localStorage.removeItem(XMAP_KEY); } catch (_) {}
+    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem('nikita.prefs'); localStorage.removeItem(AUTO_PREFS_KEY); localStorage.removeItem(AUTO_MEM_KEY); localStorage.removeItem(XMAP_KEY); } catch {}
     this.lidarKey = null;
     this.lidarMemory.clear();
     const done = () => location.reload();
     try {
       const go = () => { const rq = indexedDB.deleteDatabase('nikita-lidar'); rq.onsuccess = done; rq.onerror = done; rq.onblocked = done; };
       if (this._idb) { const p = this._idb; this._idb = null; p.then((db) => { db.close(); go(); }).catch(go); } else go();   // forget the closed handle so the next save reopens (and recreates) the database
-    } catch (_) { done(); }
+    } catch { done(); }
     setTimeout(done, 1500);
   },
 };

@@ -40,6 +40,15 @@ sw.js                 service worker;  vendor/  Three.js and the QR library;  to
 
 `NikitaGame` is one class split over several files: `js/game.js` declares it and mixes in the method groups (`inputMethods`, `levelMethods`, ...) from the other files, so every method still reads and writes `this`. The group files import only constants, math and the leaf modules, never `game.js`, so there are no import cycles. Every file under `css/` and `js/` must be listed in `js/boot/files.js` (see Releasing an update). The game needs a web server (browsers block ES modules from `file://`); `python3 -m http.server` is enough for local testing.
 
+## v3.5.4: seeded simulation, queued actions, UI fixes
+
+- Pausing (blur, tab switch, back button) while the full map is open now closes the map, so the pause menu is never hidden under it.
+- A new sector no longer shows a false "DEAD STICK - SKIDDING" warning, and the autopilot no longer errors when its first route search fails early.
+- The autopilot debug read-out sits top-centre below the map, the update strip lifts clear of FIRE during flight, and the radar long-press works without `mobile.css`.
+- The simulation now has its own seeded random stream (restarted every sector): the same seed and level play out identically, run after run, at 60 Hz and 120 Hz. Effects use a separate stream.
+- Target lock, decoy, hover and autopilot buttons / keys are queued and applied at the start of the next fixed step, so their timing no longer changes a seeded replay.
+- Fewer per-frame allocations in the HUD, flight, combat, enemy, lidar and autopilot code; inline styles moved out of `index.html` into the stylesheets; unused code removed.
+
 ## v3.5.3: auto-targeting only inside thermal reach
 
 - The autopilot only targets, engages and shoots what thermal shows within the thermal sensor's reach minus 1 m (17 m with the standard 18 m sensor; more with thermal upgrades). It no longer picks up turrets and sentries by line of sight further out. The seeker's automatic acquisition uses the same limit.

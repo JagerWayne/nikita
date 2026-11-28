@@ -1,11 +1,12 @@
 /* Pooled particle / light VFX system. */
 import * as THREE from 'three';
 import { SPEED_MODES } from './constants.js';
-import { _c1, _dummy, _f1, _f2, _f3, _v1, hash01 } from './math.js';
+import { _c1, _dummy, _f1, _f2, _f3, _v1, hash01, mulberry32 } from './math.js';
 
 export class VFXSystem {
   constructor(scene) {
     this.scene = scene;
+    this.rnd = mulberry32(0x7F4A7C15);           // the visual random stream: separate from the simulation's (game.simRng), so effects never shift it
 
     this.lightPool = [];
     for (let i = 0; i < 4; i++) {
@@ -206,25 +207,25 @@ export class VFXSystem {
     this.spawnLightFlash(pos, 0xffbb55, 22 * power, 0.35);
 
     this.spawnRing(pos, radius * 1.45, 0.34, 0xffaa33, Math.PI * 0.5, 0);
-    this.spawnRing(pos, radius * 1.15, 0.28, 0xffdd77, Math.PI * 0.15, Math.random() * 3.14);
+    this.spawnRing(pos, radius * 1.15, 0.28, 0xffdd77, Math.PI * 0.15, this.rnd() * 3.14);
     this.spawnBlastSphere(pos, 1.0 * power, radius * 0.72, 0.28, 0xff5511);
 
     const fireCount = Math.floor(18 * power);
     for (let i = 0; i < fireCount; i++) {
-      _f1.set((Math.random() - 0.5) * 2, (Math.random() - 0.3) * 2, (Math.random() - 0.5) * 2).normalize();
-      const spd = (2.5 + Math.random() * 8.5) * power;
+      _f1.set((this.rnd() - 0.5) * 2, (this.rnd() - 0.3) * 2, (this.rnd() - 0.5) * 2).normalize();
+      const spd = (2.5 + this.rnd() * 8.5) * power;
       _f2.copy(_f1).multiplyScalar(spd);
-      _f3.copy(pos).addScaledVector(_f1, Math.random() * 0.8);
-      this.spawnParticle(_f3, _f2, 0.45 * power, (1.6 + Math.random() * 1.5) * power, 0.45 + Math.random() * 0.48, 0xffffcc, 0xff5511, 0x221a18, 2.4);
+      _f3.copy(pos).addScaledVector(_f1, this.rnd() * 0.8);
+      this.spawnParticle(_f3, _f2, 0.45 * power, (1.6 + this.rnd() * 1.5) * power, 0.45 + this.rnd() * 0.48, 0xffffcc, 0xff5511, 0x221a18, 2.4);
     }
 
     const sparkCount = Math.floor(28 * power);
     for (let i = 0; i < sparkCount; i++) {
-      _f1.set((Math.random() - 0.5) * 2, Math.random() * 1.2 + 0.1, (Math.random() - 0.5) * 2).normalize();
-      const spd = (10 + Math.random() * 22) * power;
+      _f1.set((this.rnd() - 0.5) * 2, this.rnd() * 1.2 + 0.1, (this.rnd() - 0.5) * 2).normalize();
+      const spd = (10 + this.rnd() * 22) * power;
       _f2.copy(_f1).multiplyScalar(spd);
-      const col = Math.random() < 0.5 ? 0xffee77 : 0xff7722;
-      this.spawnSpark(pos, _f2, 0.45 + Math.random() * 0.75, col, 0.8 + Math.random() * 0.9, 22);
+      const col = this.rnd() < 0.5 ? 0xffee77 : 0xff7722;
+      this.spawnSpark(pos, _f2, 0.45 + this.rnd() * 0.75, col, 0.8 + this.rnd() * 0.9, 22);
     }
   }
 
@@ -232,11 +233,11 @@ export class VFXSystem {
     this.spawnLightFlash(pos, 0xffcc66, 6, 0.08);
     for (let i = 0; i < count; i++) {
       _f1.copy(reflectDir);
-      _f1.x += (Math.random() - 0.5) * 0.85;
-      _f1.y += (Math.random() - 0.3) * 0.85;
-      _f1.z += (Math.random() - 0.5) * 0.85;
-      _f1.normalize().multiplyScalar(8 + Math.random() * 14);
-      this.spawnSpark(pos, _f1, 0.25 + Math.random() * 0.35, i % 2 === 0 ? 0xffffaa : 0xff9922, 0.65, 18);
+      _f1.x += (this.rnd() - 0.5) * 0.85;
+      _f1.y += (this.rnd() - 0.3) * 0.85;
+      _f1.z += (this.rnd() - 0.5) * 0.85;
+      _f1.normalize().multiplyScalar(8 + this.rnd() * 14);
+      this.spawnSpark(pos, _f1, 0.25 + this.rnd() * 0.35, i % 2 === 0 ? 0xffffaa : 0xff9922, 0.65, 18);
     }
   }
 

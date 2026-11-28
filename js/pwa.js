@@ -24,6 +24,7 @@ function nkConfirm(title, text, okLabel) {
     cancel.focus();
   });
 }
+window.nkConfirm = nkConfirm;   // the modules call it as a global
 
 /* Progress bar. pct = 0..100, or null to hide. Updates by the player are a modal over the whole app;
    the first download (offline readiness) is a small non-blocking strip. */
@@ -43,14 +44,14 @@ function progressFailed(text) {            // keep the old version running, offe
   if (PWA.mode !== 'modal') { setProgress(null); return; }
   $nk('nk-progress-text').textContent = text;
   const r = $nk('nk-progress-retry'), c = $nk('nk-progress-close');
-  r.style.display = c.style.display = '';
+  r.style.display = c.style.display = 'inline-block';
   r.onclick = () => installVersion(PWA.target);
   c.onclick = () => setProgress(null);
 }
 
 /* Offline copy + service worker. The version is in the worker's URL, so every release installs a fresh worker
    and cache. A worker for the version this page already runs swaps in silently; a newer one waits for UPDATE NOW. */
-function workerVersion(w) { try { return new URL(w.scriptURL).searchParams.get('v'); } catch (_) { return null; } }
+function workerVersion(w) { try { return new URL(w.scriptURL).searchParams.get('v'); } catch { return null; } }
 function watchWorker(w) {
   const check = () => { if (w.state === 'installed' && navigator.serviceWorker.controller) onUpdateReady(w); };
   w.addEventListener('statechange', check);
@@ -75,8 +76,8 @@ function showUpdateBanner(ver, onTap) {
 }
 // Hard fallback when no service worker is available: wipe caches and load the new copy.
 async function hardReload(ver) {
-  try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((g) => g.unregister())); } catch (_) {}
-  try { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } catch (_) {}
+  try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((g) => g.unregister())); } catch {}
+  try { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } catch {}
   location.replace(location.pathname + '?u=' + encodeURIComponent(ver));
 }
 /* Install a specific release from this page: register its worker, show the byte progress while every file
@@ -95,7 +96,7 @@ async function installVersion(v) {
       if (w.state === 'redundant') progressFailed(navigator.onLine ? 'The update could not be installed. Please retry.' : 'You are offline. Connect to the internet and retry.');
     });
     if (w.state === 'installed') go();
-  } catch (e) { progressFailed('Could not start the update. Check your connection and retry.'); }
+  } catch { progressFailed('Could not start the update. Check your connection and retry.'); }
 }
 
 function refreshOfflineCache() {
@@ -105,7 +106,7 @@ function refreshOfflineCache() {
       // a new release: drop older caches and re-download the app's own files into the current one
       caches.keys().then((keys) => Promise.all(keys.filter((k) => k.indexOf(PWA.prefix) === 0 && k !== CACHE).map((k) => caches.delete(k)))).catch(() => {});
     }
-  } catch (e) {}
+  } catch {}
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.addEventListener('message', (e) => {   // the worker reports BYTES downloaded
       const d = e.data;
@@ -144,7 +145,7 @@ async function fetchLatestVersion() {
     const m = /APP_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(await r.text());
     if (!m) return { ok: false };
     return { ok: true, latest: m[1], newer: m[1] !== NIKITA_VERSION };
-  } catch (_) { return { ok: false }; }
+  } catch { return { ok: false }; }
 }
 // Silent stale-copy guard (on start and when the app comes back to the foreground, at most every 30 minutes).
 let lastUpdateCheck = 0;
@@ -180,7 +181,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   const badge = $nk('nk-offline');
   const sync = () => { badge.style.display = navigator.onLine ? 'none' : 'block'; };
   window.addEventListener('online', sync); window.addEventListener('offline', sync); sync();
-  const ask = () => { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (_) {} };
+  const ask = () => { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {} };
   window.addEventListener('pointerdown', ask, { once: true });
 })();
 
@@ -200,7 +201,7 @@ if (installBtn) {
   installBtn.addEventListener('click', async () => {
     if (deferredInstallPrompt) {
       deferredInstallPrompt.prompt();
-      try { await deferredInstallPrompt.userChoice; } catch (_) {}
+      try { await deferredInstallPrompt.userChoice; } catch {}
       deferredInstallPrompt = null;
       return;
     }
@@ -220,8 +221,8 @@ window.addEventListener('appinstalled', () => { if (installBtn) installBtn.style
 
 /* Self-repair: wipe the service worker + caches and reload (also reachable via  ...?reset ). */
 async function resetNikitaApp() {
-  try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((r) => r.unregister())); } catch (_) {}
-  try { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } catch (_) {}
+  try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((r) => r.unregister())); } catch {}
+  try { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } catch {}
   location.replace(location.pathname + '?fresh=' + Date.now());
 }
 if (/[?&]reset\b/.test(location.search)) resetNikitaApp();
@@ -236,7 +237,7 @@ setTimeout(() => {
   const mode = ['fullscreen', 'standalone', 'browser'].find((m) => matchMedia('(display-mode: ' + m + ')').matches) || '?';
   box.innerHTML = '<div style="font-size:16px;color:#ffaa00;margin-bottom:8px">[!] NIKITA FAILED TO START — v' + NIKITA_VERSION + '</div>' +
     '<div>' + errs + '</div>' +
-    '<div style="margin-top:10px;opacity:.75">mode: ' + mode + ' · sw: ' + (navigator.serviceWorker && navigator.serviceWorker.controller ? 'active' : 'none') + ' · online: ' + navigator.onLine + ' · webgl: ' + (() => { try { return !!document.createElement('canvas').getContext('webgl2'); } catch (_) { return false; } })() + '</div>' +
+    '<div style="margin-top:10px;opacity:.75">mode: ' + mode + ' · sw: ' + (navigator.serviceWorker && navigator.serviceWorker.controller ? 'active' : 'none') + ' · online: ' + navigator.onLine + ' · webgl: ' + (() => { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } })() + '</div>' +
     '<div style="margin-top:6px;opacity:.75;word-break:break-all">' + navigator.userAgent + '</div>' +
     '<button id="nk-reset" style="margin-top:16px;padding:12px 18px;font:bold 14px monospace;background:#ffaa00;color:#000;border:0;border-radius:6px">RESET APP DATA &amp; RELOAD</button>';
   document.body.appendChild(box);

@@ -39,6 +39,7 @@ export const _f1 = new THREE.Vector3();
 export const _f2 = new THREE.Vector3();
 export const _f3 = new THREE.Vector3();
 export const _blast = new THREE.Vector3();
+export const _det = new THREE.Vector3();         // a copy of a position handed to detonateMissile() when the source may move or be reset
 export const _aimR = new THREE.Vector3();
 export const wrapPi = (a) => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
 export const _aimU = new THREE.Vector3();

@@ -137,7 +137,8 @@ export const lidarMethods = {
       if (vis !== obj.userData._layerOn) { obj.userData._layerOn = vis; obj.traverse((o) => o.layers.set(vis ? 0 : 5)); }
       if (obj.userData.fadeScale) obj.scale.setScalar(Math.max(0.001, f));
     }
-    for (const l of this.lasers) {
+    for (let iL = 0, aL = this.lasers; iL < aL.length; iL++) {
+      const l = aL[iL];
       l.fade = step(l.fade === undefined ? 0 : l.fade, Boolean(l.thermalVis));
       for (const bm of l.beams) bm.coreMesh.scale.set(Math.max(0.001, l.fade), 1, Math.max(0.001, l.fade));
     }
@@ -467,7 +468,7 @@ export const lidarMethods = {
         const bin = atob(e);
         for (let i = 0; i < bin.length && i * 2 < n; i++) { const b = bin.charCodeAt(i); this.xgrid[i * 2] = b & 15; if (i * 2 + 1 < n) this.xgrid[i * 2 + 1] = b >> 4; }
       }
-    } catch (_) {}
+    } catch {}
   },
 
   // Save it (two tiles per byte, the last 6 sectors kept)
@@ -482,7 +483,7 @@ export const lidarMethods = {
       const keys = Object.keys(all);
       while (keys.length > 6) delete all[keys.shift()];
       localStorage.setItem(XMAP_KEY, JSON.stringify(all));
-    } catch (_) {}
+    } catch {}
   },
 
   // Debug: the map as text, one floor (0-9 as digits, 10 as X; the current route drawn as 9)
@@ -961,14 +962,14 @@ export const lidarMethods = {
       let dotAcc = 0;
       for (let i = 0; i < P.simRays; i++) {
         let yaw, pit;
-        if (Math.random() < P.focus) {
-          const r = Math.sqrt(Math.random()) * cone, a = Math.random() * Math.PI * 2;
+        if (this.simRng() < P.focus) {
+          const r = Math.sqrt(this.simRng()) * cone, a = this.simRng() * Math.PI * 2;
           yaw = fyaw + Math.cos(a) * r;
           pit = fpitch + Math.sin(a) * r;
         } else {
-          yaw = Math.random() * Math.PI * 2;
-          const row = Math.floor(Math.random() * rows);
-          pit = (-60 + (120 * (row + 0.5)) / rows) * Math.PI / 180 + (Math.random() - 0.5) * 0.01;
+          yaw = this.simRng() * Math.PI * 2;
+          const row = Math.floor(this.simRng() * rows);
+          pit = (-60 + (120 * (row + 0.5)) / rows) * Math.PI / 180 + (this.simRng() - 0.5) * 0.01;
         }
         const cp = Math.cos(pit);
         this._hitRamp = -1;
@@ -1011,7 +1012,8 @@ export const lidarMethods = {
       }
     };
     if (!this._deepDone) this._deepDone = new Set();
-    for (const b of this.breakables) {
+    for (let iB = 0, aB = this.breakables; iB < aB.length; iB++) {
+      const b = aB[iB];
       if (b.kind !== 'secret' || !b.active) continue;
       for (const ci of b.chamber) {
         if (this._deepDone.has(ci)) continue;
@@ -1057,45 +1059,50 @@ export const lidarMethods = {
     this.fadeSet.add(obj);
   },
 
+  // Is (x, y, z) in thermal sight of o: inside the sensor's reach (+ extra) and in line of sight, or behind one thin wall with penetration.
+  thermalSee(o, P, x, y, z, extra) {
+    const d = Math.hypot(x - o.x, y - o.y, z - o.z);
+    if (d > P.thermal + extra) return false;
+    if (this.los3(o.x, o.y, o.z, x, y, z)) return true;
+    return P.pen > 0 && this.wallThickness3(o.x, o.y, o.z, x, y, z) <= P.pen * 1.05;
+  },
+
+  // heat mark: a contact stays visible for a moment after it leaves sight
+  thermalMark(P, obj, v) {
+    if (v) { obj._seenT = this.gameClock; return true; }
+    return P.mark > 0 && this.gameClock - (obj._seenT === undefined ? -99 : obj._seenT) < P.mark;
+  },
+
   // Thermal objects are only drawn within thermal range and with a clear line of sight (or through one wall at max level).
   updateThermal(o, P) {
-    const R = P.thermal;
-    const see = (x, y, z, extra = 0) => {
-      const d = Math.hypot(x - o.x, y - o.y, z - o.z);
-      if (d > R + extra) return false;
-      if (this.los3(o.x, o.y, o.z, x, y, z)) return true;
-      return P.pen > 0 && this.wallThickness3(o.x, o.y, o.z, x, y, z) <= P.pen * 1.05;
-    };
-    // heat mark: a contact stays visible for a moment after it leaves sight
-    const mark = (obj, v) => {
-      if (v) { obj._seenT = this.gameClock; return true; }
-      return P.mark > 0 && this.gameClock - (obj._seenT === undefined ? -99 : obj._seenT) < P.mark;
-    };
-    for (const t of this.targets) this.setThermalVis(t.mesh, t.active && mark(t, see(t.pos.x, t.pos.y, t.pos.z, 2)));
-    for (const tu of this.turrets) { const v = tu.active && mark(tu, see(tu.pos.x, tu.pos.y - 0.6, tu.pos.z)); this.setThermalVis(tu.mesh, v); this.setThermalVis(tu.stem, v); }
-    for (const bh of this.bulkheads) this.setThermalVis(bh.mesh, see(bh.x, 3.6, bh.z, 2));
-    for (const tb of this.turbines) this.setThermalVis(tb.mesh, see(tb.pos.x, tb.pos.y, tb.pos.z, 3));
-    for (const g of this.grates) this.setThermalVis(g.mesh, g.active && see(g.pos.x, g.pos.y, g.pos.z, 2));
-    for (const ez of this.ecmZones) this.setThermalVis(ez.mesh, see(ez.pos.x, ez.pos.y, ez.pos.z, ez.radius));
-    for (const l of this.lasers) {
+    for (let i = 0, a = this.targets; i < a.length; i++) { const t = a[i]; this.setThermalVis(t.mesh, t.active && this.thermalMark(P, t, this.thermalSee(o, P, t.pos.x, t.pos.y, t.pos.z, 2))); }
+    for (let i = 0, a = this.turrets; i < a.length; i++) { const tu = a[i]; { const v = tu.active && this.thermalMark(P, tu, this.thermalSee(o, P, tu.pos.x, tu.pos.y - 0.6, tu.pos.z, 0)); this.setThermalVis(tu.mesh, v); this.setThermalVis(tu.stem, v); } }
+    for (let i = 0, a = this.bulkheads; i < a.length; i++) { const bh = a[i]; this.setThermalVis(bh.mesh, this.thermalSee(o, P, bh.x, 3.6, bh.z, 2)); }
+    for (let i = 0, a = this.turbines; i < a.length; i++) { const tb = a[i]; this.setThermalVis(tb.mesh, this.thermalSee(o, P, tb.pos.x, tb.pos.y, tb.pos.z, 3)); }
+    for (let i = 0, a = this.grates; i < a.length; i++) { const g = a[i]; this.setThermalVis(g.mesh, g.active && this.thermalSee(o, P, g.pos.x, g.pos.y, g.pos.z, 2)); }
+    for (let i = 0, a = this.ecmZones; i < a.length; i++) { const ez = a[i]; this.setThermalVis(ez.mesh, this.thermalSee(o, P, ez.pos.x, ez.pos.y, ez.pos.z, ez.radius)); }
+    for (let iL = 0, aL = this.lasers; iL < aL.length; iL++) {
+      const l = aL[iL];
       const lx = Math.max(l.xMin, Math.min(l.xMax, o.x));
-      const v = mark(l, see(lx, 3.5, l.z, 1) || see(l.relayPos.x, l.relayPos.y, l.relayPos.z));
+      const v = this.thermalMark(P, l, this.thermalSee(o, P, lx, 3.5, l.z, 1) || this.thermalSee(o, P, l.relayPos.x, l.relayPos.y, l.relayPos.z, 0));
       l.thermalVis = v;
       // the control box is bracketed (and can be locked / shot) only when thermal itself sees the box: inside thermal range with a
       // clear line (or through walls with penetration), like sentries and turrets. Seeing the beams alone is not enough.
-      l.boxVis = Boolean(l.lockRef && l.lockRef.active && !l.disabled && see(l.relayPos.x, l.relayPos.y, l.relayPos.z));
-      for (const e of l.emitters) this.setThermalVis(e, v);
+      l.boxVis = Boolean(l.lockRef && l.lockRef.active && !l.disabled && this.thermalSee(o, P, l.relayPos.x, l.relayPos.y, l.relayPos.z, 0));
+      for (let k = 0; k < l.emitters.length; k++) this.setThermalVis(l.emitters[k], v);
       this.setThermalVis(l.relayGroup, v);
     }
-    for (const pk of this.pickups) {
-      let v = pk.active && see(pk.pos.x, pk.pos.y, pk.pos.z);
+    for (let iPk = 0, aPk = this.pickups; iPk < aPk.length; iPk++) {
+      const pk = aPk[iPk];
+      let v = pk.active && this.thermalSee(o, P, pk.pos.x, pk.pos.y, pk.pos.z, 0);
       const d = Math.hypot(pk.pos.x - o.x, pk.pos.z - o.z);
       if (pk.active && !v && d < P.range && ((P.deep >= 2 && !pk.owner.shaft) || (P.deep >= 3 && pk.owner.shaft))) v = true;
       this.setThermalVis(pk.mesh, v);
     }
     let newContact = false;
-    for (const s of this.sentries) {
-      const v = (s.active || s.dying) && mark(s, see(s.pos.x, s.pos.y + 1.4, s.pos.z));
+    for (let iS = 0, aS = this.sentries; iS < aS.length; iS++) {
+      const s = aS[iS];
+      const v = (s.active || s.dying) && this.thermalMark(P, s, this.thermalSee(o, P, s.pos.x, s.pos.y + 1.4, s.pos.z, 0));
       if (v && !s.thermalVis && s.active) newContact = true;
       s.thermalVis = v;
     }
@@ -1103,7 +1110,7 @@ export const lidarMethods = {
       this._contactT = this.lidarTime;
       this.pushFeed('THERMAL CONTACT', 'red');
     }
-    for (const b of this.barrels) b.thermalVis = b.active && see(b.pos.x, b.pos.y, b.pos.z);
+    for (let i = 0, a = this.barrels; i < a.length; i++) { const b = a[i]; b.thermalVis = b.active && this.thermalSee(o, P, b.pos.x, b.pos.y, b.pos.z, 0); }
   },
 
   // Map memory: snapshot the current sector's dots, keep the last few sectors in memory and on the device.

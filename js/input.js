@@ -2,7 +2,31 @@
 /* global nkConfirm, NIKITA_VERSION -- declared by the classic script js/pwa.js (global scope) */
 import { CRUISE_THROTTLE, DAILY_LEVEL, MAX_LEVELS } from './constants.js';
 
+// Tactical actions that change simulation state. DOM events only queue them; stepSimulation() drains the queue at the start of a
+// step, so a seeded run replays identically whatever the event timing was.
+const ACT_LOCK = 1, ACT_DECOY = 2, ACT_HOVER = 3, ACT_AUTO = 4, ACT_QUEUE_MAX = 16;
+
 export const inputMethods = {
+
+  queueAction(code) {
+    const q = this._actQ || (this._actQ = new Uint8Array(ACT_QUEUE_MAX));
+    if (this._actN >= ACT_QUEUE_MAX) return;
+    q[this._actN++] = code;
+  },
+
+  // First thing in stepSimulation(): apply the queued actions in the order they were pressed.
+  drainActions() {
+    const n = this._actN, q = this._actQ;
+    if (!n) return;
+    this._actN = 0;
+    for (let i = 0; i < n; i++) {
+      const c = q[i];
+      if (c === ACT_LOCK) this.toggleTargetLock();
+      else if (c === ACT_DECOY) this.throwDecoy();
+      else if (c === ACT_HOVER) this.pressHover();
+      else if (c === ACT_AUTO) this.pressAuto();
+    }
+  },
 
   requestGameFullscreen() {
     const el = document.documentElement;
@@ -12,7 +36,7 @@ export const inputMethods = {
         try {
           const p = req.call(el);
           if (p && p.catch) p.catch(() => {});
-        } catch (_) {}
+        } catch {}
       }
     }
     if (screen.orientation && screen.orientation.lock) {
@@ -24,7 +48,7 @@ export const inputMethods = {
     if (document.fullscreenElement || document.webkitFullscreenElement) {
       const ex = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
       if (ex) {
-        try { ex.call(document); } catch (_) {}
+        try { ex.call(document); } catch {}
       }
     } else {
       this.requestGameFullscreen();
@@ -181,6 +205,7 @@ export const inputMethods = {
   },
 
   resetAllInputs() {
+    this._actN = 0;                                             // queued tactical actions are dropped with every other input
     this.keys = {};
     this.mouseYawDelta = 0;
     this.mousePitchDelta = 0;
@@ -236,7 +261,7 @@ export const inputMethods = {
     const pinchState = () => { const a = [...F.ptrs.values()]; return { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1, mx: (a[0].x + a[1].x) * 0.5, my: (a[0].y + a[1].y) * 0.5 }; };
     cv.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
-      try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+      try { cv.setPointerCapture(e.pointerId); } catch {}
       const p = pos(e);
       F.ptrs.set(e.pointerId, { x: p.x, y: p.y });
       if (F.ptrs.size === 1) F.tap = { id: e.pointerId, x: p.x, y: p.y, t: performance.now(), moved: false };
@@ -288,7 +313,7 @@ export const inputMethods = {
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
-        try { this.lidarSnapshot(); } catch (_) {}                           // app sent to the background / closed: keep the explored map
+        try { this.lidarSnapshot(); } catch {}                           // app sent to the background / closed: keep the explored map
         this.resetAllInputs();
         if (this.state === 'PLAYING' || this.state === 'KILLCAM' || this.state === 'READY' || this.state === 'RESPAWNING') this.setPaused(true);
         this.audio.suspend();
@@ -399,7 +424,7 @@ export const inputMethods = {
     apModal.querySelectorAll('[data-ap-preset]').forEach((b) => b.addEventListener('click', () => this.applyAutoPreset(b.dataset.apPreset)));
     document.getElementById('btn-ap-reset').addEventListener('click', () => this.resetAutoPrefs());
     window.addEventListener('keydown', (e) => {                       // Esc closes it before anything else sees the key
-      if (e.key === 'Escape' && apModal.style.display !== 'none') { e.preventDefault(); e.stopImmediatePropagation(); this.closeAutoPrefs(); }
+      if (e.key === 'Escape' && apModal.style.display === 'flex') { e.preventDefault(); e.stopImmediatePropagation(); this.closeAutoPrefs(); }
     }, true);
 
     // Menu sheet extras (proxy the hidden HUD buttons so logic stays in one place)
@@ -470,7 +495,7 @@ export const inputMethods = {
       if (this.state === 'READY') return;
       this.audio.unlock();
       leverPid = e.pointerId;
-      try { lever.setPointerCapture(e.pointerId); } catch (_) {}
+      try { lever.setPointerCapture(e.pointerId); } catch {}
       this.vibrate(8);
       leverFromEvent(e);
     });
@@ -590,7 +615,7 @@ export const inputMethods = {
         this.audio.unlock();
         btnLock.classList.add('pressed');
         this.vibrate(14);
-        this.toggleTargetLock();
+        this.queueAction(ACT_LOCK);
       });
       const clearLockPress = () => btnLock.classList.remove('pressed');
       btnLock.addEventListener('pointerup', clearLockPress);
@@ -603,7 +628,7 @@ export const inputMethods = {
     if (btnGun) {
       btnGun.addEventListener('pointerdown', (e) => {
         e.preventDefault(); e.stopPropagation();
-        try { btnGun.setPointerCapture(e.pointerId); } catch (_) {}
+        try { btnGun.setPointerCapture(e.pointerId); } catch {}
         this.gunHeld = true; btnGun.classList.add('pressed');
       });
       const gunUp = () => { this.gunHeld = false; btnGun.classList.remove('pressed'); };
@@ -615,7 +640,7 @@ export const inputMethods = {
         e.preventDefault(); e.stopPropagation();
         this.audio.unlock();
         btnAuto.classList.add('pressed');
-        this.pressAuto();
+        this.queueAction(ACT_AUTO);
       });
       const autoUp = () => btnAuto.classList.remove('pressed');
       btnAuto.addEventListener('pointerup', autoUp);
@@ -627,7 +652,7 @@ export const inputMethods = {
         e.preventDefault(); e.stopPropagation();
         this.audio.unlock();
         btnHover.classList.add('pressed');
-        this.pressHover();
+        this.queueAction(ACT_HOVER);
       });
       const hoverUp = () => btnHover.classList.remove('pressed');
       btnHover.addEventListener('pointerup', hoverUp);
@@ -639,7 +664,7 @@ export const inputMethods = {
       e.stopPropagation();
       this.audio.unlock();
       btnDecoy.classList.add('pressed');
-      this.throwDecoy();
+      this.queueAction(ACT_DECOY);
     });
     const clearDecoyPress = () => btnDecoy.classList.remove('pressed');
     btnDecoy.addEventListener('pointerup', clearDecoyPress);
@@ -684,7 +709,7 @@ export const inputMethods = {
       this.audio.unlock();
       if (detPid !== null) return;
       detPid = e.pointerId;
-      try { btnDet.setPointerCapture(e.pointerId); } catch (_) {}
+      try { btnDet.setPointerCapture(e.pointerId); } catch {}
       detStart = performance.now();
       btnDet.classList.add('pressed');
       this.vibrate(10);
@@ -739,13 +764,13 @@ export const inputMethods = {
       if (e.code === 'Minus' || e.code === 'BracketLeft') stepSpeed(-1);
       if (e.code === 'Equal' || e.code === 'BracketRight') stepSpeed(1);
 
-      if (e.code === 'KeyQ' && this.state === 'PLAYING') this.throwDecoy();
-      if (e.code === 'KeyH' && !e.repeat) this.pressHover();
+      if (e.code === 'KeyQ' && this.state === 'PLAYING') this.queueAction(ACT_DECOY);
+      if (e.code === 'KeyH' && !e.repeat) this.queueAction(ACT_HOVER);
       if (e.code === 'KeyB' && !e.repeat) { this.setPref('hideButtons', !this.prefs.hideButtons); this.pushFeed(this.prefs.hideButtons ? 'ON-SCREEN BUTTONS HIDDEN (B)' : 'ON-SCREEN BUTTONS SHOWN (B)', 'cyan'); }
       if (e.code === 'KeyC' && !e.repeat) this.toggleCamView();
-      if (e.code === 'KeyV' && !e.repeat) this.pressAuto();
+      if (e.code === 'KeyV' && !e.repeat) this.queueAction(ACT_AUTO);
       if ((e.code === 'KeyL' || e.code === 'KeyF') && this.state === 'PLAYING') {
-        this.toggleTargetLock();
+        this.queueAction(ACT_LOCK);
       }
       if ((e.code === 'Enter' || e.code === 'Space') && this.state === 'READY') {
         e.preventDefault();
@@ -842,7 +867,7 @@ export const inputMethods = {
       if (intro) await this.playIntroCall();               // Meryl briefs the player on a new campaign
       document.getElementById('hud-layer').style.display = 'block';
       this.startSector(lvl, seed);
-      try { history.pushState({ nk: 1 }, ''); } catch (_) {}   // the back button pauses instead of leaving the app
+      try { history.pushState({ nk: 1 }, ''); } catch {}   // the back button pauses instead of leaving the app
     };
     document.getElementById('btn-new').addEventListener('click', async () => {
       if (this.hasSave()) {
@@ -884,7 +909,7 @@ export const inputMethods = {
     window.addEventListener('popstate', () => {          // Android back / browser back during play: pause, stay in the game
       if (this.state === 'PLAYING' || this.state === 'READY' || this.state === 'KILLCAM' || this.state === 'RESPAWNING') {
         this.setPaused(true);
-        try { history.pushState({ nk: 1 }, ''); } catch (_) {}
+        try { history.pushState({ nk: 1 }, ''); } catch {}
       }
     });
     const ov = document.getElementById('opt-version'); if (ov) ov.textContent = NIKITA_VERSION;

@@ -175,13 +175,9 @@
   background: rgba(2, 12, 8, 0.65);
 }
 
-/* Bottom-Center Speed Tier & Gauges */
+/* Speed Tier & Gauges cluster (placed in mobile.css) */
 #hud-bottom-left {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: max(12px, env(safe-area-inset-bottom));
-  width: 248px;
+  position: absolute;   /* left / bottom / width: see mobile.css (the one placement) */
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -301,7 +297,7 @@
   box-shadow: 0 0 20px rgba(0, 255, 136, 0.22);
   padding: 6px;
   border-radius: 6px;
-  pointer-events: none;
+  pointer-events: auto;
 }
 #radar-header {
   display: flex;
@@ -519,3 +515,7 @@
   position: absolute; bottom: max(10px, env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; font-size: 10px; letter-spacing: 0.1em;
   color: rgba(0, 255, 136, 0.6); pointer-events: none; padding: 0 12px;
 }
+
+/* Hidden until the game shows them (their JS sets an explicit inline display; see hangar.css for the ID rules) */
+#btn-hud-recenter { display: none; }
+#fill-eff { background: #00ff88; }

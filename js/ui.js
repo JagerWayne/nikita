@@ -23,7 +23,7 @@ export const uiMethods = {
       const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
       if (!d || typeof d !== 'object') return false;
       return (d.lvl > 0) || (d.credits > 0) || Object.keys(d.best || {}).length > 0 || Object.values(d.upg || {}).some((v) => v > 0);
-    } catch (_) { return false; }
+    } catch { return false; }
   },
 
   // CONTINUE is greyed out without a save; the default focus goes to CONTINUE when a save exists, otherwise NEW.
@@ -38,7 +38,7 @@ export const uiMethods = {
     const tv = document.getElementById('title-view');
     if (tv && tv.style.display !== 'none' && this.state === 'BRIEFING') {
       const t = has ? cont : document.getElementById('btn-new');
-      try { t.focus({ preventScroll: true }); } catch (_) {}
+      try { t.focus({ preventScroll: true }); } catch {}
     }
   },
 
@@ -58,7 +58,7 @@ export const uiMethods = {
   // ?seed=XXXX&level=N (shared links). Seeds are sanitized like typed ones; the level is clamped 1..MAX_LEVELS. null when absent.
   readLaunchParams() {
     let q;
-    try { q = new URLSearchParams(location.search); } catch (_) { return null; }
+    try { q = new URLSearchParams(location.search); } catch { return null; }
     const seed = sanitizeSeed(q.get('seed'));
     if (!seed) return null;
     const lv = parseInt(q.get('level') || '1', 10);
@@ -93,7 +93,7 @@ export const uiMethods = {
         stopTyping(); clearInterval(ringTimer);
         document.removeEventListener('keydown', onKey, true);
         root.style.display = 'none';
-        try { this.audio.playRadioBlip(); } catch (_) {}
+        try { this.audio.playRadioBlip(); } catch {}
         resolve();
       };
       const type = (text) => {
@@ -108,11 +108,11 @@ export const uiMethods = {
       const next = () => {
         if (stage === 'ring') {
           clearInterval(ringTimer); ring.style.display = 'none'; stage = 'talk'; idx = 0;
-          try { this.audio.playRadioBlip(); } catch (_) {}
+          try { this.audio.playRadioBlip(); } catch {}
           nextBtn.textContent = 'NEXT'; type(lines[0]); return;
         }
         if (typing) { stopTyping(); lineEl.textContent = lines[idx]; return; }     // first tap completes the line
-        if (idx < lines.length - 1) { idx++; try { this.audio.playRadioBlip(); } catch (_) {} type(lines[idx]); if (idx === lines.length - 1) { obj.style.display = 'block'; nextBtn.textContent = 'BEGIN MISSION'; } return; }
+        if (idx < lines.length - 1) { idx++; try { this.audio.playRadioBlip(); } catch {} type(lines[idx]); if (idx === lines.length - 1) { obj.style.display = 'block'; nextBtn.textContent = 'BEGIN MISSION'; } return; }
         finish();
       };
       const onKey = (e) => {
@@ -123,9 +123,9 @@ export const uiMethods = {
       root.style.display = 'flex';
       document.addEventListener('keydown', onKey, true);
       nextBtn.onclick = next; skipBtn.onclick = finish;
-      try { this.audio.playRing(); } catch (_) {}
-      ringTimer = setInterval(() => { try { this.audio.playRing(); } catch (_) {} }, 1500);
-      try { nextBtn.focus({ preventScroll: true }); } catch (_) {}
+      try { this.audio.playRing(); } catch {}
+      ringTimer = setInterval(() => { try { this.audio.playRing(); } catch {} }, 1500);
+      try { nextBtn.focus({ preventScroll: true }); } catch {}
     });
   },
 
@@ -159,7 +159,7 @@ export const uiMethods = {
     if (lv) lv.value = String(this.level);
     this.resetOverlays();
     this.resetAllInputs();
-    try { if (document.exitPointerLock) document.exitPointerLock(); } catch (_) {}
+    try { if (document.exitPointerLock) document.exitPointerLock(); } catch {}
     this.updateCreditLabels();
     this.updateTouchControlsVisibility();
   },
@@ -205,12 +205,12 @@ export const uiMethods = {
     this.saveProgress();
     this.stopped = true;
     this.paused = true;
-    try { if (this.audio && this.audio.ctx) this.audio.ctx.close(); } catch (_) {}
-    try { this.setGyroEnabled(false); } catch (_) {}
-    try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); } catch (_) {}
-    try { if (document.exitPointerLock) document.exitPointerLock(); } catch (_) {}
-    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (_) {}
-    try { this.renderer.dispose(); if (this.renderer.forceContextLoss) this.renderer.forceContextLoss(); } catch (_) {}
+    try { if (this.audio && this.audio.ctx) this.audio.ctx.close(); } catch {}
+    try { this.setGyroEnabled(false); } catch {}
+    try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); } catch {}
+    try { if (document.exitPointerLock) document.exitPointerLock(); } catch {}
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch {}
+    try { this.renderer.dispose(); if (this.renderer.forceContextLoss) this.renderer.forceContextLoss(); } catch {}
     window.close();
     setTimeout(() => {
       const box = document.createElement('div');
@@ -242,7 +242,7 @@ export const uiMethods = {
         if (typeof p.btnScale === 'number') this.prefs.btnScale = Math.max(0.7, Math.min(1.3, p.btnScale));
         if (typeof p.btnOpacity === 'number') this.prefs.btnOpacity = Math.max(0.3, Math.min(1, p.btnOpacity));
       }
-    } catch (_) {}
+    } catch {}
     this.applyPrefs();
   },
 
@@ -269,7 +269,7 @@ export const uiMethods = {
   setPref(key, val) {
     this.prefs[key] = val;
     this.applyPrefs();
-    try { localStorage.setItem('nikita.prefs', JSON.stringify(this.prefs)); } catch (_) {}
+    try { localStorage.setItem('nikita.prefs', JSON.stringify(this.prefs)); } catch {}
   },
 
   /* ---- Autopilot Settings modal (markup: #autopilot-modal; every control carries data-ap="<pref key>") ---- */
@@ -278,7 +278,7 @@ export const uiMethods = {
     if (!m) return;
     this.refreshAutoPrefsUI();
     m.style.display = 'flex';
-    const f = m.querySelector('input'); if (f) { try { f.focus({ preventScroll: true }); } catch (_) {} }
+    const f = m.querySelector('input'); if (f) { try { f.focus({ preventScroll: true }); } catch {} }
   },
 
   closeAutoPrefs() {

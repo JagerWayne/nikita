@@ -173,3 +173,9 @@
     padding-left: max(14px, env(safe-area-inset-left));
   }
 }
+
+/* ---- Initially hidden elements. Last file on purpose: an ID rule here beats every earlier display rule.
+   Their JS always sets an explicit inline display (block / flex / inline) to show them. ---- */
+#fire-btn, #pause-modal, #clear-modal, #fail-modal, #autopilot-modal, #upgrade-modal, #map-overlay, #ap-debug, #title-icon,
+#title-update, #options-view, #install-help, #update-status, #clear-daily, #nk-progress-retry, #nk-progress-close { display: none; }
+.ios-hint.is-off { display: none; }

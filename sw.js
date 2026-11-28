@@ -1,3 +1,4 @@
+/* eslint-env serviceworker */
 /* Makes the app installable and playable offline. The install step reports byte progress to the page.
  * - The cache name comes from the version in this script's URL (sw.js?v=1.0), set by the page from APP_VERSION:
  *   a new release installs a fresh worker and cache, and `activate` deletes every older cache.
@@ -55,7 +56,7 @@ self.addEventListener('install', event => {
     await Promise.all(Array.from({ length: 6 }, async () => {
       while (queue.length) {
         const url = queue.shift();
-        try { await grab(url); } catch (e) { failed++; loaded += size[url]; }   // count it as "handled" so the bar still reaches 100%
+        try { await grab(url); } catch { failed++; loaded += size[url]; }   // count it as "handled" so the bar still reaches 100%
         files++;
         await report();
       }

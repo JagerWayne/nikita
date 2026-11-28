@@ -48,7 +48,7 @@ export class AudioEngine {
       silentSrc.buffer = silentBuf;
       silentSrc.connect(this.ctx.destination);
       silentSrc.start(0);
-    } catch (_) {}
+    } catch {}
 
     this.initialized = true;
     this.resume();
@@ -57,14 +57,14 @@ export class AudioEngine {
   resume() {
     const c = this.ctx;
     if (!c || c.state === 'running' || c.state === 'closed') return;
-    try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch (_) {}   // blocked until the next gesture: unlock() tries again
+    try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch {}   // blocked until the next gesture: unlock() tries again
   }
 
   /* The page went to the background: silence everything, including the motor loops that only the (stopped) frame loop would fade. */
   suspend() {
     const c = this.ctx;
     if (!c || c.state !== 'running') return;
-    try { const p = c.suspend(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+    try { const p = c.suspend(); if (p && p.catch) p.catch(() => {}); } catch {}
   }
 
   // Rocket motor: four layers, all driven from updateEngine()

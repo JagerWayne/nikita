@@ -162,22 +162,42 @@ export const enemiesMethods = {
 
   // Aim a hostile shot. Only HOSTILE_ACCURACY of shots are aimed true; the rest pass 1.6-3.4 units wide,
   // clear of the rocket's 0.95 hit radius. Returns the unit direction in `out`.
+  // A sentry notices the rocket: alert it (once) and radio nearby guards; keeps its alert timer topped up.
+  raiseSentryAlert(sn, m) {
+    if (!sn.alerted) {
+      sn.alerted = true;
+      this.alertsTriggered++;
+      this.audio.playAlertStinger();
+      this.pushFeed('! SENTRY ALERT — EVASIVE MANEUVERS !', 'red');
+      // an alerted sentry radios nearby guards, who come to investigate
+      for (let iO = 0, aO = this.sentries; iO < aO.length; iO++) {
+        const o = aO[iO];
+        if (o === sn || !o.active || o.alerted) continue;
+        if (o.floor === sn.floor && Math.hypot(o.pos.x - sn.pos.x, o.pos.z - sn.pos.z) < 16) {
+          o.invX = m.pos.x; o.invZ = m.pos.z; o.invY = m.pos.y; o.invT = 4.0;
+          o.detectMeter = Math.max(o.detectMeter, 0.4);
+        }
+      }
+    }
+    sn.alertTimer = 3.2;
+  },
+
   hostileAim(origin, target, out, jitter) {
     out.subVectors(target, origin);
     const dist = out.length() || 1;
     out.divideScalar(dist);
-    if (Math.random() >= HOSTILE_ACCURACY) {
+    if (this.simRng() >= HOSTILE_ACCURACY) {
       _aimR.crossVectors(out, _up);
       if (_aimR.lengthSq() < 1e-6) _aimR.set(1, 0, 0);
       _aimR.normalize();
       _aimU.crossVectors(_aimR, out).normalize();
-      const ang = Math.random() * Math.PI * 2;
-      const off = 1.6 + Math.random() * 1.8;
+      const ang = this.simRng() * Math.PI * 2;
+      const off = 1.6 + this.simRng() * 1.8;
       out.multiplyScalar(dist).addScaledVector(_aimR, Math.cos(ang) * off).addScaledVector(_aimU, Math.sin(ang) * off).normalize();
     } else if (jitter) {
-      out.x += (Math.random() - 0.5) * 0.08;
-      out.y += (Math.random() - 0.5) * 0.06;
-      out.z += (Math.random() - 0.5) * 0.08;
+      out.x += (this.simRng() - 0.5) * 0.08;
+      out.y += (this.simRng() - 0.5) * 0.06;
+      out.z += (this.simRng() - 0.5) * 0.08;
       out.normalize();
     }
     return out;
@@ -227,7 +247,8 @@ export const enemiesMethods = {
   updateFacilityObjects(dt) {
     this.gameClock += dt;
     const now = this.gameClock;
-    for (const t of this.targets) {
+    for (let iT = 0, aT = this.targets; iT < aT.length; iT++) {
+      const t = aT[iT];
       if (!t.active) continue;
       t.core.rotation.y += dt * 1.8;
       t.core.rotation.x += dt * 0.9;
@@ -327,24 +348,27 @@ export const enemiesMethods = {
       }
     }
 
-    for (const tb of this.turbines) {
+    for (let iTb = 0, aTb = this.turbines; iTb < aTb.length; iTb++) {
+      const tb = aTb[iTb];
       tb.angle += dt * tb.rotSpeed;
       tb.mesh.rotation.z = tb.angle;
     }
 
     const bulkSpeed = 1.0 + (this.difficultyTier - 1) * 0.09;
-    for (const bh of this.bulkheads) {
+    for (let iBh = 0, aBh = this.bulkheads; iBh < aBh.length; iBh++) {
+      const bh = aBh[iBh];
       bh.x = bh.baseX + Math.sin(now * bulkSpeed + bh.phase) * 3.4;
       bh.mesh.position.x = bh.x;
     }
 
-    for (const ez of this.ecmZones) {
+    for (let iEz = 0, aEz = this.ecmZones; iEz < aEz.length; iEz++) {
+      const ez = aEz[iEz];
       ez.mesh.rotation.y += dt * 0.4;
       ez.arcTimer -= dt;
       if (ez.arcTimer <= 0) {
         ez.arcTimer = 0.12;
-        _v1.set((Math.random() - 0.5) * ez.radius, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * ez.radius).add(ez.pos);
-        _v2.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
+        _v1.set((this.vfx.rnd() - 0.5) * ez.radius, (this.vfx.rnd() - 0.5) * 4, (this.vfx.rnd() - 0.5) * ez.radius).add(ez.pos);
+        _v2.set((this.vfx.rnd() - 0.5) * 6, (this.vfx.rnd() - 0.5) * 6, (this.vfx.rnd() - 0.5) * 6);
         this.vfx.spawnSpark(_v1, _v2, 0.16, 0x00eeff, 0.9, 0);
       }
     }
@@ -352,7 +376,8 @@ export const enemiesMethods = {
     const ciwsRange = turretRange(this.difficultyTier);
     const ciwsCooldown = Math.max(0.18, 0.46 - (this.difficultyTier - 1) * 0.015);
     const ciwsBoltSpeed = 78 + (this.difficultyTier - 1) * 2.0;
-    for (const tu of this.turrets) {
+    for (let iTu = 0, aTu = this.turrets; iTu < aTu.length; iTu++) {
+      const tu = aTu[iTu];
       if (!tu.active) continue;
       tu.fireCooldown -= dt;
       if (this.missile.active && tu.pos.distanceToSquared(this.missile.pos) < 900) tu.mesh.lookAt(this.missile.pos);
@@ -390,24 +415,6 @@ export const enemiesMethods = {
     if (this.gunNoiseT > 0) noiseR = Math.max(noiseR, GUN_NOISE * (this.modifier === 'KEEN EARS' ? 1.5 : 1));
     this.noiseRadius = noiseR;
     const stealthDetect = this.power.stealth > 0 ? 0.5 : 1;
-    const raiseAlert = (sn) => {
-      if (!sn.alerted) {
-        sn.alerted = true;
-        this.alertsTriggered++;
-        this.audio.playAlertStinger();
-        this.pushFeed('! SENTRY ALERT — EVASIVE MANEUVERS !', 'red');
-        // an alerted sentry radios nearby guards, who come to investigate
-        for (const o of this.sentries) {
-          if (o === sn || !o.active || o.alerted) continue;
-          if (o.floor === sn.floor && Math.hypot(o.pos.x - sn.pos.x, o.pos.z - sn.pos.z) < 16) {
-            o.invX = m.pos.x; o.invZ = m.pos.z; o.invY = m.pos.y; o.invT = 4.0;
-            o.detectMeter = Math.max(o.detectMeter, 0.4);
-          }
-        }
-      }
-      sn.alertTimer = 3.2;
-    };
-
     for (let i = 0; i < this.sentries.length; i++) { const s = this.sentries[i]; s._px = s.pos.x; s._py = s.pos.y; s._pz = s.pos.z; }   // for the velocity below
 
     for (let i = 0; i < this.sentries.length; i++) {
@@ -467,13 +474,13 @@ export const enemiesMethods = {
 
       if (seesMissile) {
         s.detectMeter = Math.min(1, s.detectMeter + dt * detectRate * speedProf.detectMult * stealthDetect);
-        if (s.detectMeter >= 0.75) raiseAlert(s);
+        if (s.detectMeter >= 0.75) this.raiseSentryAlert(s, m);
       } else if (heard) {
         s.invX = m.pos.x; s.invZ = m.pos.z; s.invY = m.pos.y;
         s.invT = this.floorOfY(m.pos.y) !== s.floor ? 20.0 : 4.0;
         if (!s.alerted) {
           if (s.detectMeter < 0.62) s.detectMeter = Math.min(0.62, s.detectMeter + dt * detectRate * 0.4 * (0.5 + s.heardLoud));
-          if (m.effThrottle >= 0.85 && s.heardClose) { s.detectMeter = 1; raiseAlert(s); }
+          if (m.effThrottle >= 0.85 && s.heardClose) { s.detectMeter = 1; this.raiseSentryAlert(s, m); }
         } else {
           s.alertTimer = Math.max(s.alertTimer, 1.5);
         }
@@ -491,7 +498,8 @@ export const enemiesMethods = {
         if (s.decoyT <= 0) {
           s.decoyT = 0.25;
           s.decoyHeard = null;
-          for (const d of this.decoyObjs) {
+          for (let iD = 0, aD = this.decoyObjs; iD < aD.length; iD++) {
+            const d = aD[iD];
             const dd = Math.hypot(d.pos.x - s.pos.x, d.pos.y - s.pos.y - 1.5, d.pos.z - s.pos.z);
             if (dd < DECOY_RADIUS && dd < DECOY_RADIUS * Math.pow(HEAR_WALL_DAMP, this.wallThickness3(s.pos.x, s.pos.y + 1.5, s.pos.z, d.pos.x, d.pos.y, d.pos.z))) { s.decoyHeard = d; break; }
           }

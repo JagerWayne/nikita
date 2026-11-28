@@ -48,6 +48,8 @@ export class Autopilot {
     this.lastGasp = false; this._lgT = 0; this._lgKind = ''; this._lgX = 0; this._lgY = 0; this._lgZ = 0; this._lgObj = null; this._lgBest = Infinity;   // last-gasp scoring run
     this.dash = false; this.dash2 = false; this.ramp = false; this.rampPitch = 0;  // shaft dash and ramp climb: flies without hover (flight.js reads it)
     this.dockHold = null;                  // holding over a fuel dock while it charges the rocket
+    this._dhObj = { pk: null, t: 0 }; this._bwObj = { t: 0 }; this._gateObj = { l: null, wp: 0, side: 1, phase: 'APPROACH', t0: 0 };   // reused records behind dockHold / boxWait / gate
+    this.boxTried = new Set(); this.gateBlock = new Map();
     this.pulseFire = false;                // set when the last-gasp pulse should go off; flight.js detonates at the start of the next step
     // ---- everything below is allocated once and reused: the per-step path (sense, steer, fire) creates no objects ----
     this._fanRad = this.FAN.map((deg) => deg * Math.PI / 180);
@@ -408,7 +410,7 @@ export class Autopilot {
   // Tiles -> waypoints: string-pulled straight legs. Floor changes and shaft tiles are always kept as waypoints.
   // Each waypoint carries a target altitude and a speed limit from the turn it makes.
   smooth(tiles) {
-    const g = this.g, t = this.t, X = g.xgrid, GG = GRID_SIZE * GRID_SIZE;
+    const g = this.g, t = this.t, X = g.xgrid;
     const pts = tiles.map((i) => { const p = this.tileCenter(i); return { x: p.x, z: p.z, f: p.f, i, alt: g.autoNodeAlt(i), keep: X[i] === XV.SH_TOP || X[i] === XV.SH_MID || X[i] === XV.SH_BOT || X[i] === XV.RAMP, shaft: X[i] === XV.SH_TOP || X[i] === XV.SH_MID || X[i] === XV.SH_BOT, gate: this.hazards().gate[i] }; });
     const wps = [];
     let ax = t.x, az = t.z, af = t.floor, k = 0;
@@ -505,7 +507,7 @@ export class Autopilot {
       for (let n = P.k; n < Math.min(P.wps.length, P.k + 2); n++) {
         const gi = P.wps[n].gate; if (!gi) continue;
         const l = g.lasers[gi - 1]; if (!l || l.disabled) continue;
-        if (Math.abs(t.z - l.z) < 10) { this.gate = { l, wp: n, side: Math.sign(t.z - l.z) || 1, phase: 'APPROACH', t0: t.time }; break; }
+        if (Math.abs(t.z - l.z) < 10) { const gt = this._gateObj; gt.l = l; gt.wp = n; gt.side = Math.sign(t.z - l.z) || 1; gt.phase = 'APPROACH'; gt.t0 = t.time; this.gate = gt; break; }
       }
       if (!this.gate) return null;
     }
@@ -524,7 +526,7 @@ export class Autopilot {
     const a = Math.min(TUNE.brakeCap, TUNE.brakeFrac * t.brakeMax), fanCap = t.fan ? Math.max(t.fan[2] > 3 ? TUNE.crawlSpeed : 0, Math.sqrt(2 * a * Math.max(0, t.fanW - TUNE.fanMargin))) : 99;
     const vMax = Math.max(2, Math.min(6, t.cruise, fanCap));   // 6 m/s keeps the arrival-time estimate tight
     const ready = Math.abs(t.y - yc) < 0.35 && Math.abs(err) < 0.35;   // at the crossing height and pointing across
-    if (t.time - G0.t0 > TUNE.gateMax) { (this.gateBlock || (this.gateBlock = new Map())).set(l, t.time + TUNE.gateBlockFor); this._hz = null; this.gate = null; this.plan = null; this.replanT = 0; this.why = 'LASER GATE: TRYING ANOTHER WAY'; return this.mk(0, climb, 0); }
+    if (t.time - G0.t0 > TUNE.gateMax) { this.gateBlock.set(l, t.time + TUNE.gateBlockFor); this._hz = null; this.gate = null; this.plan = null; this.replanT = 0; this.why = 'LASER GATE: TRYING ANOTHER WAY'; return this.mk(0, climb, 0); }
     if (G0.phase === 'GO') {                                               // committed: hold the speed; a faster or slower one if the timing drifted
       if (this._gateGood(l, dz, ready, yc, cx, G0.v)) { this.why = 'LASER GATE: CROSSING'; return this.mk(yaw, climb, G0.v); }
       for (let v = vMax; v >= 1.5; v -= 0.5) if (this._gateGood(l, dz, ready, yc, cx, v)) { G0.v = v; this.why = 'LASER GATE: CROSSING'; return this.mk(yaw, climb, v); }
@@ -572,7 +574,7 @@ export class Autopilot {
   // One step of the autopilot -> { yaw, climb, speed } (stick units / m/s). The result is the reused this._res struct:
   // read it at once, do not keep it.
   steer(dt) {
-    const g = this.g, m = g.missile, t = this.t || this.sense(dt);
+    const g = this.g, t = this.t || this.sense(dt);
     if (!t) return this.mk(0, 0, 0);
     let out = this.mk(0, 0, 0);
     this.ramp = false;
@@ -630,7 +632,7 @@ export class Autopilot {
       const L = this.boxLaser; this.boxWait.t += dt;
       this._holdStuck(t);
       if (!L || L.disabled || this.boxWait.t > TUNE.boxWaitMax) {
-        if (L && !L.disabled) { (this.boxTried || (this.boxTried = new Set())).add(L); }
+        if (L && !L.disabled) { this.boxTried.add(L); }
         this.boxWait = null; this.boxGoal = null; this.boxLaser = null; this._hz = null; this.replanT = 0; this.why = L && L.disabled ? 'LASER GRID DOWN' : 'SWITCH BOX NOT HIT';
       } else {
         const brg = wrapAngle(Math.atan2(-(L.relayPos.x - t.x), -(L.relayPos.z - t.z)) - t.yaw);
@@ -742,8 +744,8 @@ export class Autopilot {
       if (P.recon) { this.reconPhase = 1; this.reconAcc = 0; this.reconLast = t.yaw; this.why = 'RECON: SWEEPING FOR THE SHOOTER'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.trace && P.approach) { this.replanT = 0; this.why = 'LASER TRACE: MAPPING TOWARD THE END'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.trace) { this.trSweepT = TUNE.traceSweep; this.trAcc = 0; this.trLast = t.yaw; this.why = 'LASER TRACE: LOOKING FOR THE SWITCH'; return this.fire(dt, this.mk(0, 0, 0)); }
-      if (P.laser) { this.boxWait = { t: 0 }; this.why = 'SHOOTING A LASER SWITCH BOX'; return this.fire(dt, this.mk(0, 0, 0)); }
-      if (P.pickup && P.pickup.type === 'DOCK') { this.dockHold = { pk: P.pickup, t: 0 }; this.why = 'RECHARGING AT A FUEL DOCK'; return this.fire(dt, this.mk(0, 0, 0)); }
+      if (P.laser) { this._bwObj.t = 0; this.boxWait = this._bwObj; this.why = 'SHOOTING A LASER SWITCH BOX'; return this.fire(dt, this.mk(0, 0, 0)); }
+      if (P.pickup && P.pickup.type === 'DOCK') { this._dhObj.pk = P.pickup; this._dhObj.t = 0; this.dockHold = this._dhObj; this.why = 'RECHARGING AT A FUEL DOCK'; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.pickup) { this.pickTried.add(P.pickup); this.mission = 'EXPLORE'; this.replanT = 0; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.attack && this.engT) { this.engT.atSpot = true; this.why = 'ENGAGING ' + this.engT.kind; return this.fire(dt, this.mk(0, 0, 0)); }
       if (P.breach && this.breachT) { this.breachT.atSpot = true; this.why = 'BREACH: PLACING THE CHARGE'; return this.fire(dt, this.mk(0, 0, 0)); }
@@ -1037,6 +1039,7 @@ export class Autopilot {
     this._reconGoal = ((t.node / GG) | 0) * GG + gz * G + gx;
     let end = this.pathGoal(t.node, this._goalRecon, TUNE.reconMaxCost);
     if (end < 0) {                                                       // not mapped there yet: the reachable tile nearest to the shooter
+      if (!this._S) { this._reconEnd('AUTOPILOT: RECON — NO ROUTE TO THE SHOOTER'); return; }   // pathGoal() bailed out before building its buffers
       const dist = this._S.dist, N = dist.length, f = ((this._reconGoal / GG) | 0);
       let ba = Infinity;
       for (let i = 0; i < N; i++) {
@@ -1114,6 +1117,7 @@ export class Autopilot {
       if (end < 0) {
         // that end is not mapped yet: head for the reachable tile nearest to it (the lidar maps more on the way); give the end up
         // only when that gets no closer than last time
+        if (!this._S) { this.trTried |= k; continue; }
         const dist = this._S.dist, N = dist.length;
         let ba = Infinity;
         for (let i = 0; i < N; i++) {

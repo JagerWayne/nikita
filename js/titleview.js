@@ -34,7 +34,7 @@ export class TitleView {
   build() {
     try {
       this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !(this.g.prefs && this.g.prefs.lowSpec), alpha: true, powerPreference: 'low-power' });
-    } catch (_) { this.gl = false; this.renderer = null; this.canvas.style.display = 'none'; const ic = document.getElementById('title-icon'); if (ic) ic.style.display = ''; return; }
+    } catch { this.gl = false; this.renderer = null; this.canvas.style.display = 'none'; const ic = document.getElementById('title-icon'); if (ic) ic.style.display = 'inline'; return; }
     this.gl = true;
     const r = this.renderer;
     r.setClearColor(0x000000, 0);

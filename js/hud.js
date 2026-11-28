@@ -7,7 +7,64 @@ import { _v1, _v2, gridToWorldX, gridToWorldZ } from './math.js';
 // preallocated line-dash patterns: setLineDash with an array literal allocates on every call, every frame
 const DASH_LEAD = [3, 4], DASH_NONE = [], DASH_6 = [6, 6], DASH_4 = [4, 4], DASH_43 = [4, 3], DASH_24 = [2, 4], DASH_3 = [3, 3];
 
+const RADAR_HALF = GRID_SIZE * 0.5;   // radar / map world -> cell: (world / CELL_SIZE + RADAR_HALF) * scale
+const HEADING_DIRS = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
+
 export const hudMethods = {
+
+  // Colour of a collision-probe distance read-out (red close, amber near, green clear).
+  probeColor(d) { return d < 2.5 ? '#ff3344' : (d < 5.5 ? '#ffaa00' : '#00ff88'); },
+
+  // One collision marker (bar + distance) at the ring: ux / uy is the direction it sits in.
+  drawProbeMark(ctx, cx, cy, gap, d, ux, uy) {
+    if (d >= PROBE_RANGE - 0.05) return;
+    const c = this.probeColor(d), x0 = cx + ux * gap, y0 = cy + uy * gap;
+    ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x0 - uy * 7, y0 + ux * 7); ctx.lineTo(x0 + uy * 7, y0 - ux * 7);   // bar across the ring
+    ctx.moveTo(x0, y0); ctx.lineTo(x0 + ux * 7, y0 + uy * 7);
+    ctx.stroke();
+    ctx.font = 'bold 11px Consolas, monospace';
+    ctx.textAlign = ux < 0 ? 'right' : 'left';
+    ctx.fillText(d.toFixed(1) + 'm', ux !== 0 ? x0 + ux * 11 : x0 + 10, ux !== 0 ? y0 + 4 : y0 + uy * 4 + 4);
+  },
+
+  drawBrackets(ctx, sx, sy, halfW, halfH, arm, color, lineW) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineW;
+    ctx.beginPath();
+    ctx.moveTo(sx - halfW + arm, sy - halfH);
+    ctx.lineTo(sx - halfW, sy - halfH);
+    ctx.lineTo(sx - halfW, sy + halfH);
+    ctx.lineTo(sx - halfW + arm, sy + halfH);
+    ctx.moveTo(sx + halfW - arm, sy - halfH);
+    ctx.lineTo(sx + halfW, sy - halfH);
+    ctx.lineTo(sx + halfW, sy + halfH);
+    ctx.lineTo(sx + halfW - arm, sy + halfH);
+    ctx.stroke();
+  },
+
+  // [ ] bracket on a unit thermal currently sees (w / h: the HUD canvas size, m: the missile).
+  renderLOSBracket(ctx, w, h, m, ref, label, aimY) {
+    if (!ref.active) return;
+    if (this.lockedEnemy && this.lockedEnemy.ref === ref) return;
+    if (!this.los3(m.pos.x, m.pos.y, m.pos.z, ref.pos.x, ref.pos.y, ref.pos.z)) return;
+    _v2.set(ref.pos.x, ref.pos.y + aimY, ref.pos.z);
+    const dist = Math.round(_v2.distanceTo(m.pos));
+    if (dist > 95) return;
+    _v1.copy(_v2).project(this.camera);
+    if (_v1.z > 1) return;
+    const sx = (_v1.x * 0.5 + 0.5) * w;
+    const sy = (-_v1.y * 0.5 + 0.5) * h;
+    if (sx < 10 || sx > w - 10 || sy < 10 || sy > h - 10) return;
+    ctx.save();
+    this.drawBrackets(ctx, sx, sy, 14, 16, 5, 'rgba(255, 95, 110, 0.78)', 1.5);
+    ctx.fillStyle = 'rgba(255, 140, 150, 0.85)';
+    ctx.font = '9px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${label} ${dist}m`, sx, sy + 26);
+    ctx.restore();
+  },
 
   /* ------------------------------------------------------------------------
      VECTOR HUD CANVAS (ARTIFICIAL HORIZON, COMPASS, 15° SEEKER, TARGET LOCKS)
@@ -35,7 +92,6 @@ export const hudMethods = {
     ctx.lineTo(cx + tapeW * 0.5, 30);
     ctx.stroke();
 
-    const dirs = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
     for (let deg = Math.floor(headingDeg - 45); deg <= headingDeg + 45; deg += 5) {
       const norm = ((deg % 360) + 360) % 360;
       if (norm % 15 !== 0) continue;
@@ -46,7 +102,7 @@ export const hudMethods = {
       ctx.moveTo(px, 30);
       ctx.lineTo(px, isMajor ? 20 : 25);
       ctx.stroke();
-      if (dirs[norm]) ctx.fillText(dirs[norm], px, 16);
+      if (HEADING_DIRS[norm]) ctx.fillText(HEADING_DIRS[norm], px, 16);
     }
     ctx.fillStyle = '#ffaa00';
     ctx.fillText(`${String(Math.round(headingDeg)).padStart(3, '0')}°`, cx, 42);
@@ -99,21 +155,9 @@ export const hudMethods = {
     // collision markers: distance from the hull to the wall (left, right), roof (up) and floor (down)
     if (m.active && m.probe && this.state === 'PLAYING') {
       const P = m.probe, gap = coneRadiusPx + 5;
-      const col = (d) => d < 2.5 ? '#ff3344' : (d < 5.5 ? '#ffaa00' : '#00ff88');
-      const mark = (d, ux, uy) => {
-        if (d >= PROBE_RANGE - 0.05) return;
-        const c = col(d), x0 = cx + ux * gap, y0 = cy + uy * gap;
-        ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(x0 - uy * 7, y0 + ux * 7); ctx.lineTo(x0 + uy * 7, y0 - ux * 7);   // bar across the ring
-        ctx.moveTo(x0, y0); ctx.lineTo(x0 + ux * 7, y0 + uy * 7);
-        ctx.stroke();
-        ctx.font = 'bold 11px Consolas, monospace';
-        ctx.textAlign = ux < 0 ? 'right' : 'left';
-        ctx.fillText(d.toFixed(1) + 'm', ux !== 0 ? x0 + ux * 11 : x0 + 10, ux !== 0 ? y0 + 4 : y0 + uy * 4 + 4);
-      };
       ctx.save();
-      mark(P.l, -1, 0); mark(P.r, 1, 0); mark(P.u, 0, -1); mark(P.d, 0, 1);
+      this.drawProbeMark(ctx, cx, cy, gap, P.l, -1, 0); this.drawProbeMark(ctx, cx, cy, gap, P.r, 1, 0);
+      this.drawProbeMark(ctx, cx, cy, gap, P.u, 0, -1); this.drawProbeMark(ctx, cx, cy, gap, P.d, 0, 1);
       ctx.restore();
     }
 
@@ -128,22 +172,8 @@ export const hudMethods = {
       ctx.stroke();
     }
 
-    const drawBrackets = (sx, sy, halfW, halfH, arm, color, lineW) => {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = lineW;
-      ctx.beginPath();
-      ctx.moveTo(sx - halfW + arm, sy - halfH);
-      ctx.lineTo(sx - halfW, sy - halfH);
-      ctx.lineTo(sx - halfW, sy + halfH);
-      ctx.lineTo(sx - halfW + arm, sy + halfH);
-      ctx.moveTo(sx + halfW - arm, sy - halfH);
-      ctx.lineTo(sx + halfW, sy - halfH);
-      ctx.lineTo(sx + halfW, sy + halfH);
-      ctx.lineTo(sx + halfW - arm, sy + halfH);
-      ctx.stroke();
-    };
-
-    for (const t of this.targets) {
+    for (let ti = 0; ti < this.targets.length; ti++) {
+      const t = this.targets[ti];
       if (!t.active) continue;
       if (this.lockedEnemy && this.lockedEnemy.ref === t) continue;
       // a primary target is only marked on screen once thermal shows its heat signature; until then the HUD gives just a
@@ -162,7 +192,7 @@ export const hudMethods = {
 
       ctx.save();
       if (inLOS && !behind) {
-        drawBrackets(sx, sy, 18, 18, 7, '#ffaa00', 2.0);
+        this.drawBrackets(ctx, sx, sy, 18, 18, 7, '#ffaa00', 2.0);
         ctx.fillStyle = '#ffaa00';
         ctx.font = 'bold 10px Consolas, monospace';
         ctx.textAlign = 'center';
@@ -184,31 +214,10 @@ export const hudMethods = {
     }
 
     if (m.active) {
-      const renderLOSBracket = (ref, label, aimY) => {
-        if (!ref.active) return;
-        if (this.lockedEnemy && this.lockedEnemy.ref === ref) return;
-        if (!this.los3(m.pos.x, m.pos.y, m.pos.z, ref.pos.x, ref.pos.y, ref.pos.z)) return;
-        _v2.set(ref.pos.x, ref.pos.y + aimY, ref.pos.z);
-        const dist = Math.round(_v2.distanceTo(m.pos));
-        if (dist > 95) return;
-        _v1.copy(_v2).project(this.camera);
-        if (_v1.z > 1) return;
-        const sx = (_v1.x * 0.5 + 0.5) * w;
-        const sy = (-_v1.y * 0.5 + 0.5) * h;
-        if (sx < 10 || sx > w - 10 || sy < 10 || sy > h - 10) return;
-        ctx.save();
-        drawBrackets(sx, sy, 14, 16, 5, 'rgba(255, 95, 110, 0.78)', 1.5);
-        ctx.fillStyle = 'rgba(255, 140, 150, 0.85)';
-        ctx.font = '9px Consolas, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`${label} ${dist}m`, sx, sy + 26);
-        ctx.restore();
-      };
-
       // [ ] brackets only on what thermal currently sees
-      for (let i = 0; i < this.sentries.length; i++) if (this.sentries[i].thermalVis) renderLOSBracket(this.sentries[i], 'SENTRY', 1.25);
-      for (let i = 0; i < this.turrets.length; i++) if (this.turrets[i].mesh.userData._tv) renderLOSBracket(this.turrets[i], 'CIWS', 0);
-      for (let i = 0; i < this.lasers.length; i++) { const l = this.lasers[i]; if (l.boxVis && l.lockRef.active) renderLOSBracket(l.lockRef, 'LASER BOX', 0); }
+      for (let i = 0; i < this.sentries.length; i++) if (this.sentries[i].thermalVis) this.renderLOSBracket(ctx, w, h, m, this.sentries[i], 'SENTRY', 1.25);
+      for (let i = 0; i < this.turrets.length; i++) if (this.turrets[i].mesh.userData._tv) this.renderLOSBracket(ctx, w, h, m, this.turrets[i], 'CIWS', 0);
+      for (let i = 0; i < this.lasers.length; i++) { const l = this.lasers[i]; if (l.boxVis && l.lockRef.active) this.renderLOSBracket(ctx, w, h, m, l.lockRef, 'LASER BOX', 0); }
 
       // "?" = heard something / suspicious, "!" = alerted (shown through walls: you know when you are loud)
       for (let i = 0; i < this.sentries.length; i++) {
@@ -274,8 +283,8 @@ export const hudMethods = {
         ctx.setLineDash(DASH_NONE);
 
         const pulse = 18 + Math.sin(performance.now() * 0.025) * 3;
-        drawBrackets(sx, sy, pulse, pulse, 8, '#ff3344', 2.5);
-        drawBrackets(sx, sy, pulse + 5, pulse + 5, 5, '#00e5ff', 1.3);
+        this.drawBrackets(ctx, sx, sy, pulse, pulse, 8, '#ff3344', 2.5);
+        this.drawBrackets(ctx, sx, sy, pulse + 5, pulse + 5, 5, '#00e5ff', 1.3);
 
         ctx.fillStyle = '#00e5ff';
         ctx.font = 'bold 10px Consolas, monospace';
@@ -283,7 +292,7 @@ export const hudMethods = {
         ctx.fillText(`[ LOCKED // ${this.lockedEnemy.type} ${dist}m ]`, sx, sy + pulse + 16);
       } else if (!behind) {
         const pulse = 16 + Math.sin(performance.now() * 0.014) * 2;
-        drawBrackets(sx, sy, pulse, pulse + 2, 7, '#00ff88', 2.2);
+        this.drawBrackets(ctx, sx, sy, pulse, pulse + 2, 7, '#00ff88', 2.2);
         ctx.fillStyle = '#00ff88';
         ctx.font = 'bold 9.5px Consolas, monospace';
         ctx.textAlign = 'center';
@@ -379,22 +388,20 @@ export const hudMethods = {
   // full-screen map. k scales the markers that must stay readable when the map is big. Visual only.
   drawRadarLayers(ctx, scale, k) {
     const curF = this._radarFloor = Math.max(0, Math.min(this.nFloors - 1, this.floorOfY(this.missile.pos.y)));
-    const fa = (y) => { ctx.globalAlpha = this.floorOfY(y) === curF ? 1 : 0.05; };
 
-    const toRX = (wx) => (wx / CELL_SIZE + GRID_SIZE * 0.5) * scale;
-    const toRZ = (wz) => (wz / CELL_SIZE + GRID_SIZE * 0.5) * scale;
-
-    for (const ez of this.ecmZones) {
+    for (let iEz = 0, aEz = this.ecmZones; iEz < aEz.length; iEz++) {
+      const ez = aEz[iEz];
       if (!ez.mesh.userData._tv) continue;
       ctx.strokeStyle = 'rgba(0, 229, 255, 0.55)';
       ctx.beginPath();
-      ctx.arc(toRX(ez.pos.x), toRZ(ez.pos.z), (ez.radius / CELL_SIZE) * scale, 0, Math.PI * 2);
+      ctx.arc(((ez.pos.x) / CELL_SIZE + RADAR_HALF) * scale, ((ez.pos.z) / CELL_SIZE + RADAR_HALF) * scale, (ez.radius / CELL_SIZE) * scale, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    for (const l of this.lasers) {
+    for (let iL = 0, aL = this.lasers; iL < aL.length; iL++) {
+      const l = aL[iL];
       if (l.disabled || !l.thermalVis) continue;
-      const lx1 = toRX(l.xMin), lx2 = toRX(l.xMax), lz = toRZ(l.z);
+      const lx1 = ((l.xMin) / CELL_SIZE + RADAR_HALF) * scale, lx2 = ((l.xMax) / CELL_SIZE + RADAR_HALF) * scale, lz = ((l.z) / CELL_SIZE + RADAR_HALF) * scale;
       ctx.save();
       if (l.state === 'ACTIVE') {
         ctx.strokeStyle = '#ff2244';
@@ -417,15 +424,17 @@ export const hudMethods = {
     }
 
     ctx.fillStyle = 'rgba(255, 170, 0, 0.8)';
-    for (const bh of this.bulkheads) {
+    for (let iBh = 0, aBh = this.bulkheads; iBh < aBh.length; iBh++) {
+      const bh = aBh[iBh];
       if (!bh.mesh.userData._tv) continue;
-      ctx.fillRect(toRX(bh.x) - 2, toRZ(bh.z) - 4, 4, 8);
+      ctx.fillRect(((bh.x) / CELL_SIZE + RADAR_HALF) * scale - 2, ((bh.z) / CELL_SIZE + RADAR_HALF) * scale - 4, 4, 8);
     }
     ctx.fillStyle = '#ff2244';
-    for (const tu of this.turrets) {
+    for (let iTu = 0, aTu = this.turrets; iTu < aTu.length; iTu++) {
+      const tu = aTu[iTu];
       if (!tu.active || !tu.mesh.userData._tv) continue;
-      fa(tu.pos.y - 2);
-      const tx = toRX(tu.pos.x), tz = toRZ(tu.pos.z);
+      ctx.globalAlpha = this.floorOfY(tu.pos.y - 2) === curF ? 1 : 0.05;
+      const tx = ((tu.pos.x) / CELL_SIZE + RADAR_HALF) * scale, tz = ((tu.pos.z) / CELL_SIZE + RADAR_HALF) * scale;
       ctx.beginPath();
       ctx.moveTo(tx, tz - 3.5); ctx.lineTo(tx + 3.5, tz + 3); ctx.lineTo(tx - 3.5, tz + 3);
       ctx.closePath();
@@ -433,17 +442,19 @@ export const hudMethods = {
     }
 
     ctx.fillStyle = '#ff4433';
-    for (const b of this.barrels) {
+    for (let iB = 0, aB = this.barrels; iB < aB.length; iB++) {
+      const b = aB[iB];
       if (!b.active || !b.thermalVis) continue;
-      fa(b.pos.y);
-      ctx.fillRect(toRX(b.pos.x) - 2, toRZ(b.pos.z) - 2, 4, 4);
+      ctx.globalAlpha = this.floorOfY(b.pos.y) === curF ? 1 : 0.05;
+      ctx.fillRect(((b.pos.x) / CELL_SIZE + RADAR_HALF) * scale - 2, ((b.pos.z) / CELL_SIZE + RADAR_HALF) * scale - 2, 4, 4);
     }
     ctx.globalAlpha = 1;
 
-    for (const t of this.targets) {
+    for (let iT = 0, aT = this.targets; iT < aT.length; iT++) {
+      const t = aT[iT];
       if (!t.active) continue;
-      fa(t.pos.y);
-      const rx = toRX(t.pos.x), rz = toRZ(t.pos.z);
+      ctx.globalAlpha = this.floorOfY(t.pos.y) === curF ? 1 : 0.05;
+      const rx = ((t.pos.x) / CELL_SIZE + RADAR_HALF) * scale, rz = ((t.pos.z) / CELL_SIZE + RADAR_HALF) * scale;
       ctx.strokeStyle = '#ffaa00';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
@@ -453,10 +464,11 @@ export const hudMethods = {
     }
 
     ctx.globalAlpha = 1;
-    for (const s of this.sentries) {
+    for (let iS = 0, aS = this.sentries; iS < aS.length; iS++) {
+      const s = aS[iS];
       if (!s.thermalVis && s.active) continue;
-      fa(s.pos.y + 1);
-      const rx = toRX(s.pos.x), rz = toRZ(s.pos.z);
+      ctx.globalAlpha = this.floorOfY(s.pos.y + 1) === curF ? 1 : 0.05;
+      const rx = ((s.pos.x) / CELL_SIZE + RADAR_HALF) * scale, rz = ((s.pos.z) / CELL_SIZE + RADAR_HALF) * scale;
       if (!s.active) {
         ctx.strokeStyle = 'rgba(140, 180, 160, 0.45)';
         ctx.lineWidth = 1.2;
@@ -483,11 +495,12 @@ export const hudMethods = {
     }
 
     ctx.globalAlpha = 1;
-    for (const d of this.decoyObjs) {
+    for (let iD = 0, aD = this.decoyObjs; iD < aD.length; iD++) {
+      const d = aD[iD];
       ctx.strokeStyle = 'rgba(51, 221, 255, 0.8)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(toRX(d.pos.x), toRZ(d.pos.z), 3 + ((DECOY_LIFE - d.t) % 1.2) * 6, 0, Math.PI * 2);
+      ctx.arc(((d.pos.x) / CELL_SIZE + RADAR_HALF) * scale, ((d.pos.z) / CELL_SIZE + RADAR_HALF) * scale, 3 + ((DECOY_LIFE - d.t) % 1.2) * 6, 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -499,22 +512,22 @@ export const hudMethods = {
       ctx.lineWidth = 1.2;
       ctx.setLineDash(DASH_3);
       ctx.beginPath();
-      ctx.arc(toRX(this.missile.pos.x), toRZ(this.missile.pos.z), (this.noiseRadius / CELL_SIZE) * scale, 0, Math.PI * 2);
+      ctx.arc(((this.missile.pos.x) / CELL_SIZE + RADAR_HALF) * scale, ((this.missile.pos.z) / CELL_SIZE + RADAR_HALF) * scale, (this.noiseRadius / CELL_SIZE) * scale, 0, Math.PI * 2);
       ctx.stroke();
       // scan ranges: lidar (green) and thermal (red-orange)
       const LP = this.lidarParams();
       ctx.setLineDash(DASH_NONE);
       ctx.lineWidth = 1;
       ctx.strokeStyle = 'rgba(0, 255, 136, 0.28)';
-      ctx.beginPath(); ctx.arc(toRX(this.missile.pos.x), toRZ(this.missile.pos.z), (LP.range / CELL_SIZE) * scale, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(((this.missile.pos.x) / CELL_SIZE + RADAR_HALF) * scale, ((this.missile.pos.z) / CELL_SIZE + RADAR_HALF) * scale, (LP.range / CELL_SIZE) * scale, 0, Math.PI * 2); ctx.stroke();
       ctx.strokeStyle = 'rgba(255, 80, 30, 0.6)';
-      ctx.beginPath(); ctx.arc(toRX(this.missile.pos.x), toRZ(this.missile.pos.z), (LP.thermal / CELL_SIZE) * scale, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(((this.missile.pos.x) / CELL_SIZE + RADAR_HALF) * scale, ((this.missile.pos.z) / CELL_SIZE + RADAR_HALF) * scale, (LP.thermal / CELL_SIZE) * scale, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
     }
 
     if (this.missile.active) {
-      const mx = toRX(this.missile.pos.x);
-      const mz = toRZ(this.missile.pos.z);
+      const mx = ((this.missile.pos.x) / CELL_SIZE + RADAR_HALF) * scale;
+      const mz = ((this.missile.pos.z) / CELL_SIZE + RADAR_HALF) * scale;
       ctx.fillStyle = '#00e5ff';
       ctx.beginPath();
       ctx.arc(mx, mz, 3.6, 0, Math.PI * 2);
@@ -754,7 +767,7 @@ export const hudMethods = {
     if (m.active && m.fuelOut >= 0 && this.state === 'PLAYING') {           // dead stick: glide state, stall warning, standstill countdown
       const v = m.currentSpeed || 0;
       if (m.deadT > 0) { txt = `DEAD STOP — SELF-DESTRUCT ${Math.max(0, GLIDE.deadTime - m.deadT).toFixed(1)}s`; cls = 'warn'; }
-      else if (this.gameClock - (m.skidAt === undefined ? -9 : m.skidAt) < 0.15) { txt = `DEAD STICK — SKIDDING ${Math.round(v)} m/s`; cls = 'glide'; }
+      else if (m.skidAt !== undefined && this.gameClock - m.skidAt >= 0 && this.gameClock - m.skidAt < 0.15) { txt = `DEAD STICK — SKIDDING ${Math.round(v)} m/s`; cls = 'glide'; }
       else if (v < GLIDE.stall) { txt = 'ENGINE OUT — STALL · PITCH DOWN'; cls = 'warn'; }
       else { txt = `ENGINE OUT — GLIDING ${Math.round(v)} m/s`; cls = 'glide'; }
     }

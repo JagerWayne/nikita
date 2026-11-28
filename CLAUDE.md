@@ -17,7 +17,7 @@ js/hangar.js        the 3D upgrade bay: a view handed the game object (own WebGL
 js/titleview.js     the turning rocket on the title screen; game.js draws it instead of the game scene while the title shows (wantsFrame), disposed when it leaves
 js/pwa.js           CLASSIC script (not a module): service worker, install, update check, boot watchdog
 js/boot/            classic scripts: version.js, files.js (cache manifest), sizes.js (generated), diagnostics.js, share-config.js
-js/share.js         classic script: Share Game dialog
+js/share.js         classic script: Share Game dialog; `seedUrl()` builds the `?seed=XXXX&level=N` deep link behind the `data-pwa-share="seed"` button (reads `window.NIKITA_SECTOR`)
 sw.js               service worker; app code (css/, js/) is network-first, everything else cache-first
 vendor/             vendored libraries in version-named folders (three-0.187.0, qrcode-generator-2.0.4); documented in vendor/README.md
 tools/              make-sizes.mjs, check-deps.mjs
@@ -28,12 +28,13 @@ The game must be served over HTTP (ES modules do not load from `file://`).
 ## Sectors (v3.0)
 
 - Single floor only. `GRID_SIZE` is 128 (the array size); each sector uses a centred window of `gridN` cells (`sectorSizeFor(level)`: 64, 80, 96, 112, 128) starting at `gridOff`. Everything outside the window is solid rock. Generator coordinates are global (window offset included); the radar draws the window only.
+- Local storage keys: `nikita-save-v1` (progress), `nikita.prefs` (settings), `nikita.autoPrefs` (autopilot settings, `AUTO_PREFS_KEY`).
 - Fuel comes only from hidden recharge docks (`dockCountFor`: 0 / 1 / 2) at the end of side alcoves, stored as `type: 'DOCK'` pickups that are never collected (`updateDock` in progress.js). REPAIR kits restore hull only.
 
 ## Mixin rule: zero circular dependencies
 
 - `NikitaGame` is declared only in `js/game.js`. The mixin files (`input`, `level`, `flight`, `combat`, `enemies`, `lidar`, `progress`, `ui`, `hud`) **never import `js/game.js`**, and never import each other.
-- Mixins import only leaf modules (`constants`, `math`, `hazards`, `textures`, `audio`, `vfx`, `autopilot`, `hangar`, `rocketmodel`) and `three`. Leaf modules never import mixins or `game.js`.
+- Mixins import only leaf modules (`constants`, `math`, `hazards`, `textures`, `audio`, `vfx`, `autopilot`, `hangar`, `rocketmodel`, `titleview`) and `three`. Leaf modules never import mixins or `game.js`.
 - Mixin methods use `this` for all state and for calling methods of other groups. A new method goes in the group that owns the behaviour; `game.js` throws at load if two groups define the same name.
 - Shared per-frame scratch objects (`_v1`, `_e1`, ...) live in `js/math.js`. They are reused by everything: never keep a reference across calls or into a callback.
 - Classic scripts (`pwa.js`, `boot/*`) and modules share only globals. `nkConfirm` and `NIKITA_VERSION` come from `pwa.js`; modules declare them with a `/* global ... */` comment.
@@ -42,7 +43,8 @@ The game must be served over HTTP (ES modules do not load from `file://`).
 
 - The simulation is a fixed step: `FIXED_DT = 1 / 60` in `js/constants.js`, driven by the accumulator in `loop()` and capped by `MAX_STEPS_PER_FRAME` (8). Never feed a variable frame time into `stepSimulation()` or anything it calls.
 - Seeded sectors must play out identically on any refresh rate. Never use wall-clock time (`performance.now()`, `Date.now()`) or `rawDt` in simulation code.
-- Simulation code already uses `Math.random()` (shot accuracy, recoil, lidar rays, debris). That is the same at every refresh rate but differs from run to run; do not add new uses. A seeded simulation RNG is future work.
+- **Simulation RNG.** All simulation randomness (shot accuracy and recoil, hostile aim, lidar rays, ECM jitter, blast shoves, landing and scrape rolls) comes from `this.simRng()`, a `mulberry32` stream that `generateLevel()` reseeds per sector from `numericSeed`. Never use `Math.random()` in simulation code. Effects use their own stream (`this.vfx.rnd()`, owned by `VFXSystem`) or `hash01`, so they never shift the simulation. `Math.random()` is left only in render-only code (camera shake, title art, procedural textures).
+- **Fixed-step action queue.** DOM events never change simulation state directly for the tactical actions (target lock, decoy, hover, autopilot toggle): `input.js` calls `queueAction(code)`, and `drainActions()` applies them at the start of `stepSimulation()`. The queue is preallocated and cleared by `resetAllInputs()`. Code inside the step (the autopilot) calls the action methods directly.
 - **Lidar is split.** `stepLidar(dt)` runs inside `stepSimulation()`: rays, the explore map (`xgrid`), scan %, thermal contacts and map hazards, from the missile's pose (`lidarSimOrigin()`) on `gameClock`. `updateLidar(rawDt)` runs per frame and is visual only (uniforms, GPU uploads, fades, badge). The render path (camera, HUD, radar) must never write simulation state such as `xgrid` or `thermalVis`.
 - **Cameras are visual only.** The chase camera (`updateChaseCam`, toggled with C / CAM, saved as `prefs.camChase`) and the autopilot's lever / stick display (`updateAutoControlsUI`) run in the render path: they read the grid, `renderPose`, `pilot._prevCmd` and `missile`, and write only the camera, the rocket mesh and the DOM.
 - **Render interpolation is visual only.** `snapshotRenderPose()` runs at the start of each step and `updateRenderPose(alpha)` runs once per frame in `loop()`; both write only `this.prevPose` / `this.renderPose`. **Never write `missile.pos` (or other physics state) from the render path**, and never scale physics by `alpha`. The camera reads `renderPose`; the simulation reads `missile`.

@@ -9,7 +9,7 @@ import { PULSE_BEAM_YS, twinPhase } from './hazards.js';
 import { RocketModel } from './rocketmodel.js';
 import { RcsPlumes, ThrusterFX } from './vfx.js';
 import {
-  PROBE_DIRS, _dummy, _v5, gridToWorldX, gridToWorldZ, hashSeedString, mulberry32, worldToGridX, worldToGridZ
+  PROBE_DIRS, _dummy, _v5, gridToWorldX, gridToWorldZ, hash01, hashSeedString, mulberry32, worldToGridX, worldToGridZ
 } from './math.js';
 
 export const levelMethods = {
@@ -129,24 +129,6 @@ export const levelMethods = {
     this.scene.add(this.motePoints);
   },
 
-  updateAmbientMotes(centerPos, dt) {
-    const half = this.moteSpan * 0.5;
-    const pos = this.motePositions;
-    for (let i = 0; i < this.moteCount; i++) {
-      const idx = i * 3;
-      pos[idx + 1] += Math.sin(i + performance.now() * 0.001) * 0.12 * dt;
-      let dx = pos[idx] - centerPos.x;
-      let dz = pos[idx + 2] - centerPos.z;
-      if (dx > half) pos[idx] -= this.moteSpan;
-      else if (dx < -half) pos[idx] += this.moteSpan;
-      if (dz > half) pos[idx + 2] -= this.moteSpan;
-      else if (dz < -half) pos[idx + 2] += this.moteSpan;
-      if (pos[idx + 1] < 0.25) pos[idx + 1] = WALL_H - 0.35;
-      else if (pos[idx + 1] > WALL_H - 0.25) pos[idx + 1] = 0.35;
-    }
-    this.moteGeo.attributes.position.needsUpdate = true;
-  },
-
   resetTether(pos) {
     this.tetherCount = 1;
     this.tetherPositions[0] = pos.x;
@@ -184,6 +166,7 @@ export const levelMethods = {
     this.seedStr = String(seedStr || '1998');
     const numericSeed = (hashSeedString(this.seedStr) ^ Math.imul(this.level, 2654435761)) >>> 0;
     const rng = mulberry32(numericSeed);
+    this.simRng = mulberry32((numericSeed ^ 0x5A17D00D) >>> 0);        // the simulation's own stream, restarted every sector (never Math.random)
     // sector modifier: its own random stream so the layout is unaffected
     const modRng = mulberry32((numericSeed ^ 0xA5A5A5A5) >>> 0);
     const MODS = Object.keys(MODIFIER_INFO);
@@ -217,7 +200,7 @@ export const levelMethods = {
     this.bulkheads = [];
     this.turrets = [];
     this.steamVents = [];
-    this.pendingBlasts = [];
+    while (this.pendingBlasts.length) this._pbFree.push(this.pendingBlasts.pop());
     this.breakables = [];
     this.pickups = [];
     this.docks = [];
@@ -1266,7 +1249,7 @@ export const levelMethods = {
     grp.add(core, ring, halo);
     grp.userData.noThermal = true;
     this.levelGroup.add(grp);
-    this.pickups.push({ active: true, type, owner, baseY: y, radius, pos: new THREE.Vector3(x, y, z), mesh: grp, core, ring, phase: Math.random() * 6.28 });
+    this.pickups.push({ active: true, type, owner, baseY: y, radius, pos: new THREE.Vector3(x, y, z), mesh: grp, core, ring, phase: hash01(x * 12.9898 + z * 78.233) * 6.28 });
   },
 
   breakWall(bw) {

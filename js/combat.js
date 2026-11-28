@@ -6,7 +6,7 @@ import {
   BORESIGHT_SNAP_DEG, MODIFIER_INFO, POINTS_BONUS, REWARD_BONUS, SWITCH_CONE_MAX, SWITCH_CONE_MULT, WALL_H, isShaft
 } from './constants.js';
 import { BARREL_BLAST_RADIUS } from './hazards.js';
-import { _blast, _dummy, _e1, _fwd, _v1, _v2, _v5, _v6, worldToGridX, worldToGridZ, wrapPi } from './math.js';
+import { _blast, _det, _dummy, _e1, _fwd, _v1, _v2, _v5, _v6, worldToGridX, worldToGridZ, wrapPi } from './math.js';
 
 export const combatMethods = {
 
@@ -32,9 +32,10 @@ export const combatMethods = {
     const m = this.missile;
     _e1.set(m.pitch, m.yaw, 0, 'YXZ');
     _v1.copy(_fwd).applyEuler(_e1).normalize();
-    _v1.x += (Math.random() - 0.5) * 0.024; _v1.y += (Math.random() - 0.5) * 0.024; _v1.z += (Math.random() - 0.5) * 0.024;
+    _v1.x += (this.simRng() - 0.5) * 0.024; _v1.y += (this.simRng() - 0.5) * 0.024; _v1.z += (this.simRng() - 0.5) * 0.024;
     _v1.normalize();
-    let b = this.bullets.find((x) => !x.active);
+    let b = null;
+    for (let i = 0; i < this.bullets.length; i++) if (!this.bullets[i].active) { b = this.bullets[i]; break; }
     if (!b) b = this.bullets[0];
     b.active = true;
     b.life = GUN_LIFE;
@@ -42,7 +43,7 @@ export const combatMethods = {
     b.vel.copy(_v1).multiplyScalar(GUN_SPEED + (m.currentSpeed || 0));
     this.gunAmmo--;
     _v2.copy(_v1).negate();
-    this.shoveRocket(_v2, m.hover ? 1.4 : 0.45, m.hover ? 0.03 : 0.014, (Math.random() - 0.5) * (m.hover ? 0.03 : 0.012));   // recoil: shoves the rocket back and kicks the nose
+    this.shoveRocket(_v2, m.hover ? 1.4 : 0.45, m.hover ? 0.03 : 0.014, (this.simRng() - 0.5) * (m.hover ? 0.03 : 0.012));   // recoil: shoves the rocket back and kicks the nose
     this.cameraTrauma = Math.min(1.0, this.cameraTrauma + 0.025);
     this.gunNoiseT = 0.35;
     if ((this.gunAmmo & 1) === 0) this.audio.playGunshot();
@@ -65,7 +66,8 @@ export const combatMethods = {
     }
     if (this.gunCool < 0) this.gunCool = 0;
     let n = 0;
-    for (const b of this.bullets) {
+    for (let iB = 0, aB = this.bullets; iB < aB.length; iB++) {
+      const b = aB[iB];
       if (!b.active) continue;
       b.life -= dt;
       for (let k = 0; k < 4 && b.active; k++) {
@@ -92,7 +94,8 @@ export const combatMethods = {
   gunHitAt(p) {
     const hitFx = (col) => this.vfx.spawnRing(p, 1.1, 0.12, col, 0, 0);
     const kill = () => { this.blastMult = this.hitMultNow(); };
-    for (const s of this.sentries) {
+    for (let iS = 0, aS = this.sentries; iS < aS.length; iS++) {
+      const s = aS[iS];
       if (!s.active) continue;
       if (Math.hypot(p.x - s.pos.x, p.z - s.pos.z) < 0.75 && p.y > s.pos.y && p.y < s.pos.y + 2.3) {
         s.gunHp = (s.gunHp === undefined ? GUN_HITS.sentry : s.gunHp) - 1;
@@ -102,7 +105,8 @@ export const combatMethods = {
         return true;
       }
     }
-    for (const tu of this.turrets) {
+    for (let iTu = 0, aTu = this.turrets; iTu < aTu.length; iTu++) {
+      const tu = aTu[iTu];
       if (!tu.active || p.distanceTo(tu.pos) > 1.0) continue;
       tu.gunHp = (tu.gunHp === undefined ? GUN_HITS.turret : tu.gunHp) - 1;
       hitFx(0xff6655);
@@ -115,15 +119,17 @@ export const combatMethods = {
       }
       return true;
     }
-    for (const b of this.barrels) {
+    for (let iB = 0, aB = this.barrels; iB < aB.length; iB++) {
+      const b = aB[iB];
       if (!b.active || p.distanceTo(b.pos) > 0.95) continue;
       kill(); b.active = false;
       this.rewardKill('barrel', this.barrels, (x) => !x.active);
-      this.pendingBlasts.push({ pos: b.pos.clone(), delay: 0.05, radius: 9.2, power: 1.4, label: 'FUEL BARREL SHOT', mult: this.blastMult });
+      this.queueBlast(b.pos, 0.05, 9.2, 1.4, 'FUEL BARREL SHOT');
       this.flushRewards(); this.syncBarrelInstances();
       return true;
     }
-    for (const g of this.grates) {
+    for (let iG = 0, aG = this.grates; iG < aG.length; iG++) {
+      const g = aG[iG];
       if (!g.active) continue;
       if (Math.abs(p.x - g.pos.x) < g.halfX + 0.1 && Math.abs(p.y - g.pos.y) < g.halfY + 0.1 && Math.abs(p.z - g.pos.z) < g.halfZ + 0.1) {
         g.gunHp = (g.gunHp === undefined ? GUN_HITS.grate : g.gunHp) - 1;
@@ -137,14 +143,16 @@ export const combatMethods = {
         return true;
       }
     }
-    for (const l of this.lasers) {
+    for (let iL = 0, aL = this.lasers; iL < aL.length; iL++) {
+      const l = aL[iL];
       if (l.disabled || !l.relayActive || p.distanceTo(l.relayPos) > 0.8) continue;
       l.gunHp = (l.gunHp === undefined ? GUN_HITS.box : l.gunHp) - 1;
       hitFx(0xffcc66);
       if (l.gunHp <= 0) { kill(); this.disableLaserGrid(l, true); this.flushRewards(); }
       return true;
     }
-    for (const t of this.targets) {
+    for (let iT = 0, aT = this.targets; iT < aT.length; iT++) {
+      const t = aT[iT];
       if (!t.active || p.distanceTo(t.pos) > t.radius) continue;
       hitFx(0xffaa00);
       if (this._gunMsgT <= 0) { this.pushFeed('PRIMARY TARGET ARMOURED — USE THE WARHEAD', 'amber'); this._gunMsgT = 2.5; }
@@ -170,7 +178,6 @@ export const combatMethods = {
     m.yaw = 0; m.pitch = 0; m.roll = 0; m.drop = 0;
     m.flipping = false; m.flipUsed = false; m.burnT = 0;
     m.landed = false; m.takeoffT = -1; m.landReq = false; m.liftReq = false; m.hover = false; m.dash = false; m.ramp = false; m.hoverClimb = 0; m.auto = false; m.autoSpeed = 0; m.probe = null; m.kickP = 0; m.kickY = 0; m._spd0 = undefined;
-    this.updateFlipButton();
     this.launchAim.yaw = 0; this.launchAim.pitch = 0;
     this.missileGroup.visible = false;
     this.resetOverlays();
@@ -189,14 +196,6 @@ export const combatMethods = {
     this.pushFeed(first ? 'NIKITA ARMED — AIM WITH THE STICK, THEN PRESS FIRE' : `ROCKET READY (${this.ammo} LEFT) — AIM, THEN PRESS FIRE`, 'cyan');
   },
 
-  updateFlipButton() {
-    const b = document.getElementById('tbtn-flip');   // the flip & burn button was removed; kept as a no-op
-    if (!b) return;
-    const used = this.missile.flipUsed;
-    b.innerHTML = used ? 'FLIP<br/>USED' : 'FLIP &amp;<br/>BURN';
-    b.style.opacity = used ? '0.4' : '';
-  },
-
   // Flip and burn: two small attitude jets backflip the rocket 180 degrees (thrusters cut, momentum kept),
   // then the main engine burns hard in the new direction to reverse course. Once per rocket.
   startFlip() {
@@ -210,7 +209,6 @@ export const combatMethods = {
     this.audio.playSpeedShift(1);
     this.vibrate(18);
     this.pushFeed('FLIP & BURN — ATTITUDE JETS FIRING', 'amber');
-    this.updateFlipButton();
   },
 
   // While waiting on the pad the stick / keys / mouse / gyro adjust the launch angle.
@@ -252,7 +250,7 @@ export const combatMethods = {
   },
 
   launchNextMissile() {
-    try { this.lidarSnapshot(); } catch (_) {}                             // every respawn saves the lidar map and the explore map on the device
+    try { this.lidarSnapshot(); } catch {}                             // every respawn saves the lidar map and the explore map on the device
     if (this.targets.length > 0 && !this.targets.some(t => t.active)) {
       document.getElementById('killcam-banner').style.display = 'none';
       this.triggerSectorClear();
@@ -289,11 +287,10 @@ export const combatMethods = {
     m.drop = LAUNCH_DROP_TIME;
     m.flipping = false; m.flipUsed = false; m.burnT = 0;
     m.landed = false; m.takeoffT = -1; m.landReq = false; m.liftReq = false; m.hover = false; m.dash = false; m.ramp = false; m.hoverClimb = 0; m.auto = false; m.autoSpeed = 0; m.probe = null; m.kickP = 0; m.kickY = 0; m._spd0 = undefined;
-    this.updateFlipButton();
     _e1.set(m.pitch, m.yaw, 0, 'YXZ');
     m.vel.copy(_fwd).applyEuler(_e1).multiplyScalar(LAUNCH_DROP_SPEED);
     m.fuel = 100;
-    m.fuelOut = -1; m.deadT = 0;
+    m.fuelOut = -1; m.deadT = 0; m.skidAt = -9;
     m.fuelWarned = false;
     m.boost = 100;
     m.boostDepleted = false;
@@ -425,7 +422,8 @@ export const combatMethods = {
       rk.pos.distanceTo(epicenter) <= radius + MISSILE_RADIUS &&
       this.los3(epicenter.x, epicenter.y, epicenter.z, rk.pos.x, rk.pos.y, rk.pos.z);
 
-    for (const t of this.targets) {
+    for (let iT = 0, aT = this.targets; iT < aT.length; iT++) {
+      const t = aT[iT];
       if (!t.active) continue;
       const d = t.pos.distanceTo(epicenter);
       if (t === directTarget || (d <= radius + t.radius && this.los3(epicenter.x, epicenter.y, epicenter.z, t.pos.x, t.pos.y, t.pos.z))) {
@@ -439,7 +437,8 @@ export const combatMethods = {
       }
     }
 
-    for (const s of this.sentries) {
+    for (let iS = 0, aS = this.sentries; iS < aS.length; iS++) {
+      const s = aS[iS];
       if (!s.active) continue;
       _v5.set(s.pos.x, s.pos.y + 1.2, s.pos.z);
       const d = _v5.distanceTo(epicenter);
@@ -448,17 +447,19 @@ export const combatMethods = {
       }
     }
 
-    for (const b of this.barrels) {
+    for (let iB = 0, aB = this.barrels; iB < aB.length; iB++) {
+      const b = aB[iB];
       if (!b.active) continue;
       const d = b.pos.distanceTo(epicenter);
       if (d <= radius + 1.2 && this.los3(epicenter.x, epicenter.y, epicenter.z, b.pos.x, b.pos.y, b.pos.z)) {
         b.active = false;
         this.rewardKill('barrel', this.barrels, (x) => !x.active);
-        this.pendingBlasts.push({ pos: b.pos.clone(), delay: 0.12 + Math.random() * 0.08, radius: BARREL_BLAST_RADIUS, power: 1.4, label: 'FUEL BARREL CHAIN REACTION', mult: this.blastMult });
+        this.queueBlast(b.pos, 0.12 + this.simRng() * 0.08, BARREL_BLAST_RADIUS, 1.4, 'FUEL BARREL CHAIN REACTION');
       }
     }
 
-    for (const g of this.grates) {
+    for (let iG = 0, aG = this.grates; iG < aG.length; iG++) {
+      const g = aG[iG];
       if (!g.active) continue;
       if (g.pos.distanceTo(epicenter) <= radius + 1.5) {
         g.active = false;
@@ -468,18 +469,21 @@ export const combatMethods = {
       }
     }
 
-    for (const l of this.lasers) {
+    for (let iL = 0, aL = this.lasers; iL < aL.length; iL++) {
+      const l = aL[iL];
       if (l.disabled || !l.relayActive) continue;
       if (l.relayPos.distanceTo(epicenter) <= radius + 1.2) {
         this.disableLaserGrid(l, true);
       }
     }
 
-    for (const bw of this.breakables) {
+    for (let iBw = 0, aBw = this.breakables; iBw < aBw.length; iBw++) {
+      const bw = aBw[iBw];
       if (bw.active && bw.pos.distanceTo(epicenter) <= radius * 0.6 + 2.4) this.breakWall(bw);
     }
 
-    for (const tu of this.turrets) {
+    for (let iTu = 0, aTu = this.turrets; iTu < aTu.length; iTu++) {
+      const tu = aTu[iTu];
       if (!tu.active) continue;
       if (tu.pos.distanceTo(epicenter) <= radius + 1.0) {
         tu.active = false;
@@ -505,14 +509,14 @@ export const combatMethods = {
         const fall = 1 - (dRk - radius) / (reach - radius);
         const wall = this.los3(epicenter.x, epicenter.y, epicenter.z, rk.pos.x, rk.pos.y, rk.pos.z) ? 1 : 0.35;
         _v6.copy(rk.pos).sub(epicenter).normalize();
-        this.shoveRocket(_v6, 9 * power * fall * wall, (Math.random() - 0.5) * 0.2 * fall, (Math.random() - 0.5) * 0.2 * fall);
-        rk.roll += (Math.random() - 0.5) * 1.4 * fall;
+        this.shoveRocket(_v6, 9 * power * fall * wall, (this.simRng() - 0.5) * 0.2 * fall, (this.simRng() - 0.5) * 0.2 * fall);
+        rk.roll += (this.simRng() - 0.5) * 1.4 * fall;
         this.cameraTrauma = Math.min(1.0, this.cameraTrauma + 0.4 * fall * wall);
         if (fall > 0.35) this.pushFeed('SHOCKWAVE', 'amber');
       }
     }
 
-    if (rocketCaught && rk.active) this.detonateMissile(rk.pos.clone(), 'CAUGHT IN BLAST RADIUS');
+    if (rocketCaught && rk.active) this.detonateMissile(_det.copy(rk.pos), 'CAUGHT IN BLAST RADIUS');
   },
 
   neutralizeSentry(sentry, blastPos) {
@@ -522,10 +526,10 @@ export const combatMethods = {
     sentry.alerted = false;
     sentry.detectMeter = 0;
     _v6.set(sentry.pos.x - blastPos.x, 0, sentry.pos.z - blastPos.z);
-    if (_v6.lengthSq() < 0.01) _v6.set(Math.random() - 0.5, 0, Math.random() - 0.5);
+    if (_v6.lengthSq() < 0.01) _v6.set(this.simRng() - 0.5, 0, this.simRng() - 0.5);
     _v6.normalize();
     sentry.vel.set(_v6.x * 14, 6.5, _v6.z * 14);
-    sentry.angVel.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 10);
+    sentry.angVel.set((this.simRng() - 0.5) * 10, (this.simRng() - 0.5) * 8, (this.simRng() - 0.5) * 10);
     this.sentriesNeutralized++;
     this.pushFeed('SENTRY NEUTRALIZED', 'cyan');
     this.rewardKill('sentry', this.sentries, (x) => !x.active, true);
@@ -605,6 +609,13 @@ export const combatMethods = {
       const o = this._bestCand;
       o.type = type; o.ref = ref; o.aimY = aimY;
     }
+  },
+
+  // A delayed blast (a chain reaction): the record and its position come from a pool, so nothing is allocated in the step path.
+  queueBlast(pos, delay, radius, power, label) {
+    const pb = this._pbFree.length ? this._pbFree.pop() : { pos: new THREE.Vector3(), delay: 0, radius: 0, power: 0, label: '', mult: 1 };
+    pb.pos.copy(pos); pb.delay = delay; pb.radius = radius; pb.power = power; pb.label = label; pb.mult = this.blastMult;
+    this.pendingBlasts.push(pb);
   },
 
   toggleTargetLock() {

@@ -71,7 +71,7 @@
   <div id="hud-top-right">
     <div id="hud-top-actions">
       <button class="hud-icon-btn" id="btn-hud-gyro" aria-label="Toggle Gyroscope">GYRO: OFF</button>
-      <button class="hud-icon-btn amber" id="btn-hud-recenter" style="display:none;" aria-label="Recenter Gyroscope">CENTER</button>
+      <button class="hud-icon-btn amber" id="btn-hud-recenter" aria-label="Recenter Gyroscope">CENTER</button>
       <button class="hud-icon-btn" id="btn-hud-fullscrn" aria-label="Toggle Fullscreen">FULLSCRN</button>
       <button class="hud-icon-btn" id="btn-hud-radar" aria-label="Toggle Soliton Radar">RADAR</button>
       <button class="hud-icon-btn" id="btn-hud-mute" aria-label="Toggle Audio">SFX: ON</button>
@@ -95,7 +95,7 @@
     </div>
     <div class="gauge-row">
       <div class="gauge-header"><span>EFF</span><span id="val-eff">ECO 100%</span></div>
-      <div class="gauge-track"><div class="gauge-fill" id="fill-eff" style="background:#00ff88"></div></div>
+      <div class="gauge-track"><div class="gauge-fill" id="fill-eff"></div></div>
     </div>
     <div class="gauge-row">
       <div class="gauge-header"><span>BOOST</span><span id="val-boost">100%</span></div>
@@ -117,7 +117,7 @@
 </div>
 
 <!-- Launch button: shown while a fresh sector waits for the first rocket -->
-<button id="fire-btn" aria-label="Fire Nikita rocket" style="display:none;">FIRE<small>SET SPEED &middot; THEN LAUNCH</small></button>
+<button id="fire-btn" aria-label="Fire Nikita rocket">FIRE<small>SET SPEED &middot; THEN LAUNCH</small></button>
 
 <!-- Mobile Multi-Touch Flight Controls -->
 <div id="touch-controls">
@@ -147,15 +147,15 @@
 </div>
 
 <!-- Menu / Pause Sheet -->
-<div id="pause-modal" class="modal-backdrop" style="display:none;">
-  <div class="modal-card" style="max-width:640px;">
+<div id="pause-modal" class="modal-backdrop">
+  <div class="modal-card">
     <div class="modal-title">
       <span>MENU</span>
       <span class="modal-subtitle">SIMULATION PAUSED</span>
     </div>
-    <div id="pause-info" style="display:flex;gap:18px;flex-wrap:wrap;margin:-4px 0 12px;font-size:13px;letter-spacing:0.12em;color:#d8ffe9;">
-      <span>SECTOR <b id="pause-sector" style="color:var(--hud-amber)">1</b></span>
-      <span>SEED <b id="pause-seed" style="color:var(--hud-amber);user-select:text;-webkit-user-select:text">-</b></span>
+    <div id="pause-info">
+      <span>SECTOR <b id="pause-sector">1</b></span>
+      <span>SEED <b id="pause-seed">-</b></span>
     </div>
     <div class="briefing-options">
       <label><input type="checkbox" id="pause-gyro-toggle" /> Gyroscope tilt</label>
@@ -170,7 +170,7 @@
       </label>
       <label>Button opacity <input type="range" id="pause-btnopacity" min="0.4" max="1" step="0.05" value="0.92" /></label>
     </div>
-    <p class="ios-hint" style="display:none;">iPhone tip: tap Share &rarr; Add to Home Screen to play full-screen (Safari has no fullscreen button).</p>
+    <p class="ios-hint is-off">iPhone tip: tap Share &rarr; Add to Home Screen to play full-screen (Safari has no fullscreen button).</p>
     <div class="btn-row">
       <button class="tac-btn amber" id="btn-pause-radar">RADAR: ON</button>
       <button class="tac-btn amber" id="btn-pause-mute">SFX: ON</button>
@@ -204,7 +204,7 @@
   <div id="mc-ring">INCOMING SECURE CALL...</div>
   <p id="mc-line" aria-live="polite"></p>
   <div id="mc-obj"><b>MISSION</b><br>&#9654; ELIMINATE <b>ALL</b> PRIMARY TARGETS<br>&#9654; DESTROY <b>AS MUCH AS POSSIBLE</b>: sentries, turrets, lasers, barrels, grates, walls</div>
-  <div class="btn-row center"><button class="tac-btn launch-big" id="mc-next" style="min-height:48px;font-size:15px;width:auto;padding:0 28px">ANSWER</button><button class="tac-btn" id="mc-skip" style="min-height:48px">SKIP</button></div>
+  <div class="btn-row center"><button class="tac-btn launch-big" id="mc-next">ANSWER</button><button class="tac-btn" id="mc-skip">SKIP</button></div>
 </div></div>
 
 <!-- In-app confirm dialog, update progress and offline badge -->
@@ -213,10 +213,10 @@
   <div class="btn-row center"><button class="tac-btn" id="nk-confirm-cancel">CANCEL</button><button class="tac-btn danger" id="nk-confirm-ok">OK</button></div>
 </div></div>
 <div id="nk-progress" role="dialog" aria-modal="true"><div class="modal-card">
-  <h3 style="color:var(--hud-green);letter-spacing:.16em;font-size:16px">UPDATING</h3>
+  <h3>UPDATING</h3>
   <div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
   <div class="ptext" id="nk-progress-text"></div>
-  <div class="btn-row center" style="margin-top:12px"><button class="tac-btn" id="nk-progress-retry" style="display:none">RETRY</button><button class="tac-btn" id="nk-progress-close" style="display:none">CLOSE</button></div>
+  <div class="btn-row center mt-12"><button class="tac-btn" id="nk-progress-retry">RETRY</button><button class="tac-btn" id="nk-progress-close">CLOSE</button></div>
 </div></div>
 <div id="nk-strip"><div id="nk-strip-text"></div><div class="pbar"><i></i></div></div>
 <div id="nk-offline">OFFLINE</div>
@@ -229,7 +229,7 @@
 </div>
 
 <!-- Side-Mounted Soliton Top-Down Tactical Radar (20% Transparency) -->
-<pre id="ap-debug" style="display:none;position:fixed;left:max(8px,env(safe-area-inset-left));bottom:max(8px,env(safe-area-inset-bottom));z-index:60;margin:0;padding:6px 8px;max-width:min(560px,70vw);font:10px/1.35 monospace;color:#b7ffd9;background:rgba(2,10,6,0.82);border:1px solid rgba(0,255,136,0.45);border-radius:4px;pointer-events:none;white-space:pre-wrap"></pre>
+<pre id="ap-debug"></pre>
 <div id="radar-container">
   <div id="radar-header">
     <span>SOLITON 64x64</span>
@@ -239,7 +239,7 @@
 </div>
 
 <!-- Full-screen tactical map: long-press the radar (500 ms). Drag = pan, wheel / pinch = zoom, tap open floor = waypoint. -->
-<div id="map-overlay" role="dialog" aria-label="Tactical map" style="display:none">
+<div id="map-overlay" role="dialog" aria-label="Tactical map">
   <canvas id="map-canvas"></canvas>
   <div id="map-bar">
     <span id="map-title">TACTICAL MAP</span>
@@ -251,7 +251,7 @@
 </div>
 
 <!-- Autopilot Settings: priority weights and behaviour of the autopilot's decide() ladder (saved in localStorage nikita.autoPrefs) -->
-<div id="autopilot-modal" class="modal-backdrop" style="display:none; z-index:45;" role="dialog" aria-label="Autopilot settings">
+<div id="autopilot-modal" class="modal-backdrop" role="dialog" aria-label="Autopilot settings">
   <div class="modal-card ap-card">
     <div class="modal-title"><span>AUTOPILOT SETTINGS</span><span class="modal-subtitle">1.0x = DEFAULT ORDER &middot; OFF = SKIPPED</span></div>
     <div class="ap-sec">TASK PRIORITY</div>
@@ -294,7 +294,7 @@
     <div id="title-view">
       <div class="title-head">
         <canvas id="title-canvas" class="title-3d" aria-label="Your Nikita rocket"></canvas>
-        <img class="title-icon" id="title-icon" src="icons/icon-192.png" alt="" width="96" height="96" style="display:none" />
+        <img class="title-icon" id="title-icon" src="icons/icon-192.png" alt="" width="96" height="96" />
         <div class="title-text">
           <div class="title-name">NIKITA // SHADOW OPS</div>
           <div class="title-by">By Wayne Scicluna</div>
@@ -310,11 +310,11 @@
         <button class="tac-btn danger menu-btn" id="btn-exit">EXIT</button>
       </div>
       <button type="button" class="daily-badge" id="btn-daily-title">DAILY CHALLENGE</button>
-      <p class="ios-hint" id="continue-info" style="margin:8px 0 0;"></p>
-      <p class="ios-hint" id="title-update" style="display:none; margin:8px 0 0;"></p>
+      <p class="ios-hint mt-8" id="continue-info"></p>
+      <p class="ios-hint mt-8" id="title-update"></p>
     </div>
 
-    <div id="options-view" style="display:none">
+    <div id="options-view">
     <div class="modal-title"><span>OPTIONS</span><span class="modal-subtitle">NIKITA &middot; v<span id="opt-version"></span></span></div>
     <p class="briefing-desc">Fly the Nikita warhead through 100 facility sectors and destroy every primary target.</p>
 
@@ -360,33 +360,33 @@
         <label>
           Facility Seed:
           <input type="text" id="brief-seed" value="1998" maxlength="10" autocapitalize="characters" spellcheck="false" />
-          <button type="button" class="tac-btn" id="btn-daily-seed" style="padding:2px 8px; font-size:11px;">DAILY CHALLENGE</button>
+          <button type="button" class="tac-btn" id="btn-daily-seed">DAILY CHALLENGE</button>
         </label>
         <label>
           Start Sector (1–100):
-          <input type="number" id="brief-level" value="1" min="1" max="100" style="width:68px" />
+          <input type="number" id="brief-level" value="1" min="1" max="100" />
         </label>
       </div>
     </details>
 
-    <div class="btn-row center" style="margin-top:12px;">
-      <button class="tac-btn amber" id="btn-replay-intro" style="padding:6px 14px; font-size:12px;">REPLAY INTRO CALL</button>
-      <button class="tac-btn amber" id="btn-upgrades" style="padding:6px 14px; font-size:12px;">UPGRADES</button>
-      <button class="tac-btn amber" id="btn-auto-prefs" style="padding:6px 14px; font-size:12px;">AUTOPILOT SETTINGS</button>
-      <button class="tac-btn amber" id="btn-install" style="padding:6px 14px; font-size:12px;">INSTALL APP</button>
-      <button class="tac-btn amber" id="btn-update" style="padding:6px 14px; font-size:12px;">CHECK FOR UPDATES</button>
-      <button class="tac-btn danger" id="btn-delete-save" style="padding:6px 14px; font-size:12px;">DELETE SAVE</button>
+    <div class="btn-row center mt-12">
+      <button class="tac-btn btn-sm amber" id="btn-replay-intro">REPLAY INTRO CALL</button>
+      <button class="tac-btn btn-sm amber" id="btn-upgrades">UPGRADES</button>
+      <button class="tac-btn btn-sm amber" id="btn-auto-prefs">AUTOPILOT SETTINGS</button>
+      <button class="tac-btn btn-sm amber" id="btn-install">INSTALL APP</button>
+      <button class="tac-btn btn-sm amber" id="btn-update">CHECK FOR UPDATES</button>
+      <button class="tac-btn btn-sm danger" id="btn-delete-save">DELETE SAVE</button>
     </div>
-    <p class="ios-hint" id="install-help" style="display:none; margin:8px 0 0;"></p>
-    <p class="ios-hint" id="update-status" style="display:none; margin:8px 0 0;"></p>
-    <div class="btn-row center" style="margin-top:14px;"><button class="tac-btn" id="btn-options-back">BACK</button></div>
+    <p class="ios-hint mt-8" id="install-help"></p>
+    <p class="ios-hint mt-8" id="update-status"></p>
+    <div class="btn-row center mt-14"><button class="tac-btn" id="btn-options-back">BACK</button></div>
     </div>
   </div>
 </div>
 
 <!-- Upgrade Modal -->
 <!-- Tactical Upgrade Bay (js/hangar.js, css/hangar.css): 3D inspection stage + inspector panel -->
-<div id="upgrade-modal" class="modal-backdrop hangar-bay" style="display:none; z-index:40;" role="dialog" aria-label="Tactical upgrade bay">
+<div id="upgrade-modal" class="modal-backdrop hangar-bay" role="dialog" aria-label="Tactical upgrade bay">
   <div id="hangar">
     <div id="hangar-stage">
       <canvas id="hangar-canvas" aria-label="3D rocket: drag to orbit, scroll or pinch to zoom, tap a part"></canvas>
@@ -409,7 +409,7 @@
 </div>
 
 <!-- Sector Clear Modal -->
-<div id="clear-modal" class="modal-backdrop" style="display:none;">
+<div id="clear-modal" class="modal-backdrop">
   <div class="modal-card">
     <div class="modal-title">
       <span id="clear-title">SECTOR CLEAR</span>
@@ -418,16 +418,16 @@
     <div class="rank-badge" id="clear-rank">FOXHOUND</div>
     <div class="result-grid">
       <div>ROCKETS FIRED: <strong id="res-missiles">1</strong></div>
-      <div>ROCKET REWARDS: <strong id="res-rewards" style="color:var(--hud-amber, #ffbb33)">+0</strong></div>
+      <div>ROCKET REWARDS: <strong id="res-rewards">+0</strong></div>
       <div>POINTS: <strong id="res-points">0</strong></div>
       <div>CREDITS: <strong id="res-credits">0</strong></div>
       <div>ALERTS TRIGGERED: <strong id="res-alerts">0</strong></div>
       <div>SENTRIES NEUTRALIZED: <strong id="res-sentries">0</strong></div>
       <div>MISSION TIME: <strong id="res-time">00.0s</strong></div>
     </div>
-    <div id="res-rewards-detail" style="margin:6px 0 4px; font-size:11px; letter-spacing:0.08em; opacity:0.8; text-align:center;"></div>
-    <div id="clear-daily" class="daily-badge" style="display:none;"></div>
-    <div id="res-medals" style="margin:0 0 10px; font-size:11px; letter-spacing:0.06em; color:var(--hud-amber); text-align:center;"></div>
+    <div id="res-rewards-detail"></div>
+    <div id="clear-daily" class="daily-badge"></div>
+    <div id="res-medals"></div>
     <div class="btn-row">
       <button class="tac-btn amber" id="btn-clear-upgrades">UPGRADES</button>
       <button class="tac-btn amber" id="btn-replay-sector">REPLAY SECTOR</button>
@@ -438,11 +438,11 @@
 </div>
 
 <!-- Mission Failed Modal -->
-<div id="fail-modal" class="modal-backdrop" style="display:none;">
+<div id="fail-modal" class="modal-backdrop">
   <div class="modal-card">
-    <div class="modal-title" style="color:var(--hud-red); border-color:rgba(255,51,68,0.4);">
+    <div class="modal-title">
       <span>MISSION FAILED</span>
-      <span class="modal-subtitle" style="color:#ff8895;">SALVO DEPLETED</span>
+      <span class="modal-subtitle">SALVO DEPLETED</span>
     </div>
     <p class="briefing-desc" id="fail-reason">All 50 Nikita rockets expended before primary objectives were neutralized.</p>
     <div class="btn-row">
@@ -455,7 +455,7 @@
 
 <!-- Developer Override Menu (~) -->
 <div id="override-drawer">
-  <h3><span>DEV OVERRIDE [~]</span><button class="mini-btn" id="ov-close-btn" style="flex:0 0 46px; min-height:24px;">CLOSE</button></h3>
+  <h3><span>DEV OVERRIDE [~]</span><button class="mini-btn" id="ov-close-btn">CLOSE</button></h3>
   <div class="ov-section">
     <label class="ov-check"><span>Infinite Propellant</span><input type="checkbox" id="ov-inf-fuel" /></label>
     <label class="ov-check"><span>God Mode (No-Clip)</span><input type="checkbox" id="ov-god-mode" /></label>
@@ -494,7 +494,7 @@
     </div>
   </div>
   <div class="ov-section">
-    <div style="color:var(--hud-amber); margin-bottom:4px;">SECTOR WARP (1–100)</div>
+    <div class="ov-label">SECTOR WARP (1–100)</div>
     <div class="warp-row">
       <button class="mini-btn" data-warp="1">L1</button>
       <button class="mini-btn" data-warp="25">L25</button>
@@ -502,17 +502,17 @@
       <button class="mini-btn" data-warp="75">L75</button>
       <button class="mini-btn" data-warp="100">L100</button>
     </div>
-    <div style="display:flex; gap:6px; margin-top:6px;">
-      <input type="number" id="ov-warp-input" value="1" min="1" max="100" style="flex:1;" />
-      <button class="mini-btn" id="ov-warp-go" style="flex:0 0 64px;">WARP</button>
+    <div class="ov-row mt-6">
+      <input type="number" id="ov-warp-input" value="1" min="1" max="100" />
+      <button class="mini-btn" id="ov-warp-go">WARP</button>
     </div>
   </div>
   <div class="ov-section">
-    <div style="color:var(--hud-amber); margin-bottom:4px;">SEED GENERATOR</div>
-    <div style="display:flex; gap:6px;">
-      <input type="text" id="ov-seed-input" value="1998" style="flex:1;" />
-      <button class="mini-btn" id="ov-seed-apply" style="flex:0 0 54px;">LOAD</button>
-      <button class="mini-btn" id="ov-seed-rand" style="flex:0 0 54px;">RAND</button>
+    <div class="ov-label">SEED GENERATOR</div>
+    <div class="ov-row">
+      <input type="text" id="ov-seed-input" value="1998" />
+      <button class="mini-btn" id="ov-seed-apply">LOAD</button>
+      <button class="mini-btn" id="ov-seed-rand">RAND</button>
     </div>
   </div>
 </div>

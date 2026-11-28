@@ -54,7 +54,7 @@
   function copy(text, input, btn) {
     function fallback() {
       try { input.focus(); input.select(); input.setSelectionRange(0, text.length); flash(btn, document.execCommand('copy') ? 'COPIED!' : 'PRESS AND HOLD TO COPY'); }
-      catch (e) { flash(btn, 'PRESS AND HOLD TO COPY'); }
+      catch { flash(btn, 'PRESS AND HOLD TO COPY'); }
     }
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { flash(btn, 'COPIED!'); }, fallback);
     else fallback();
@@ -63,7 +63,7 @@
     var box = $('nk-share'); if (!box) return;
     box.style.display = 'none';
     document.removeEventListener('keydown', onKey, true);
-    try { lastFocus && lastFocus.focus(); } catch (e) {}
+    try { lastFocus && lastFocus.focus(); } catch {}
   }
   function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }
 
@@ -93,8 +93,8 @@
     nat.onclick = function () { navigator.share({ title: appTitle(), text: cfg.text || ('Play ' + appTitle()), url: input.value }).catch(function () {}); };
     $('nk-share-close').onclick = close;
     box.onclick = function (e) { if (e.target === box) close(); };
-    input.onfocus = function () { try { input.select(); } catch (e) {} };
-    try { $('nk-share-copy').focus(); } catch (e) {}
+    input.onfocus = function () { try { input.select(); } catch {} };
+    try { $('nk-share-copy').focus(); } catch {}
   }
 
   window.pwaShare = { open: open, close: close, url: appUrl, seedUrl: seedUrl };

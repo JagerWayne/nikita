@@ -6,9 +6,13 @@ import {
   TAKEOFF_RISE, TAKEOFF_SPOOL, WALL_H, isShaft, isWalkable, CHASE_CAM, GLIDE, FOV_BASE, FOV_STRETCH, BORESIGHT_SNAP_DEG, HOVER_TURN
 } from './constants.js';
 import {
-  PROBE_DIRS, _e1, _fwd, _profile, _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, blendProfile,
-  gridToWorldX, gridToWorldZ, worldToGridX, worldToGridZ, wrapPi
+  PROBE_DIRS, _det, _e1, _fwd, _profile, _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, blendProfile,
+  gridToWorldX, gridToWorldZ, hash01, worldToGridX, worldToGridZ, wrapPi
 } from './math.js';
+
+// air-cushion push from a surface d metres away (zero beyond lim); the y of a lift stop at floor f
+const cushionPush = (d, lim, sfw, dt) => (d < lim ? ((lim - d) / lim) * 3.2 * sfw * dt : 0);
+const liftStopY = (f) => f * WALL_H + 2.8;
 
 export const flightMethods = {
 
@@ -57,10 +61,9 @@ export const flightMethods = {
     // 2) air cushion: a fast rocket is pushed away from walls, floor and roof it flies close to
     const P = m.probe;
     if (P && spd > 5 && hasFuel && !m.hover) {
-      const push = (d, lim) => (d < lim ? ((lim - d) / lim) * 3.2 * sfw * dt : 0);
-      const l = push(P.l, 1.7), r = push(P.r, 1.7);
+      const l = cushionPush(P.l, 1.7, sfw, dt), r = cushionPush(P.r, 1.7, sfw, dt);
       m.vel.x += rx * (l - r); m.vel.z += rz * (l - r);
-      m.vel.y += push(P.d, 1.4) * (m.landReq ? 0 : 1) - push(P.u, 1.4);
+      m.vel.y += cushionPush(P.d, 1.4, sfw, dt) * (m.landReq ? 0 : 1) - cushionPush(P.u, 1.4, sfw, dt);
     }
 
     // 3) low-speed sag: below crawl speed the nose droops and the rocket sinks a little (not while landing)
@@ -93,7 +96,7 @@ export const flightMethods = {
     if (hasFuel && !this.cfg.infFuel && m.fuel < 14 && m.drop <= 0) {
       m._sput = (m._sput === undefined ? 1 : m._sput) - dt;
       if (m._sput <= 0) {
-        m._sput = 1.3 + Math.random() * 2.2;
+        m._sput = 1.3 + this.simRng() * 2.2;
         m.currentSpeed *= 0.9;
         m.brakeV = (m.brakeV || 0) - 0.9;
         this.cameraTrauma = Math.max(this.cameraTrauma, 0.28);
@@ -128,15 +131,17 @@ export const flightMethods = {
     }
     // prop wash off walls and roof: pushes the rocket away and rattles the view
     const rx = Math.cos(m.yaw), rz = -Math.sin(m.yaw);
-    const wash = (d, ax, ay, az) => {
-      if (d >= 1.5) return;
-      const k = 1 - d / 1.5;
-      m.vel.x += ax * 1.1 * k * dt; m.vel.y += ay * 1.1 * k * dt; m.vel.z += az * 1.1 * k * dt;
-      this.cameraTrauma = Math.max(this.cameraTrauma, 0.04 + 0.1 * k);
-    };
-    wash(P.l, rx, 0, rz); wash(P.r, -rx, 0, -rz); wash(P.u, 0, -1, 0);
+    this.propWash(m, dt, P.l, rx, 0, rz); this.propWash(m, dt, P.r, -rx, 0, -rz); this.propWash(m, dt, P.u, 0, -1, 0);
     // an idle hover sways side to side with the yaw spin
     m.kickY = (m.kickY || 0) + m.yawRate * 0.0006;
+  },
+
+  // Prop wash off a wall / roof d metres away: pushes the rocket along (ax, ay, az) and rattles the view.
+  propWash(m, dt, d, ax, ay, az) {
+    if (d >= 1.5) return;
+    const k = 1 - d / 1.5;
+    m.vel.x += ax * 1.1 * k * dt; m.vel.y += ay * 1.1 * k * dt; m.vel.z += az * 1.1 * k * dt;
+    this.cameraTrauma = Math.max(this.cameraTrauma, 0.04 + 0.1 * k);
   },
 
   // Impulse from a shockwave or recoil; dir must be a unit vector pointing the way the rocket is shoved
@@ -193,7 +198,8 @@ export const flightMethods = {
     for (const b of this.bulkheads) this._discMark(B, b.x, b.z, 3.0, 0);
     for (const g of this.grates) if (g.active) this._discMark(B, g.pos.x, g.pos.z, 2.2, 0);
     for (const b of this.barrels) if (b.active) this._discMark(B, b.pos.x, b.pos.z, 1.8, Math.min(this.nFloors - 1, Math.max(0, Math.floor(b.pos.y / WALL_H))));
-    for (const l of this.lasers) {
+    for (let iL = 0, aL = this.lasers; iL < aL.length; iL++) {
+      const l = aL[iL];
       if (l.disabled) continue;
       for (let x = l.xMin - 1; x <= l.xMax + 1; x += CELL_SIZE * 0.5) this._discMark(B, x, l.z, 1.2, 0);
     }
@@ -337,7 +343,7 @@ export const flightMethods = {
   brakeFX(m, spd) {
     const s = Math.min(1, spd / Math.max(12, this.maxSpeed() * 0.6));
     m.brakeV = (m.brakeV || 0) - (0.9 + 1.5 * s);                 // initial forward pitch impulse
-    m.roll += (Math.random() < 0.5 ? -1 : 1) * 0.05 * s;
+    m.roll += (this.simRng() < 0.5 ? -1 : 1) * 0.05 * s;
     this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.14 + 0.3 * s);
     this.audio.playBrake(s);
     this.vibrate(12 + Math.round(20 * s));
@@ -345,10 +351,10 @@ export const flightMethods = {
     _v6.copy(_fwd).applyEuler(_e1);
     for (let i = 0; i < 6 + Math.round(8 * s); i++) {            // retro-thruster puffs shot forward from the nose
       _v7.copy(m.pos).addScaledVector(_v6, 0.9);
-      _v7.x += (Math.random() - 0.5) * 0.5; _v7.y += (Math.random() - 0.5) * 0.5; _v7.z += (Math.random() - 0.5) * 0.5;
-      _v8.copy(_v6).multiplyScalar(5 + Math.random() * 9 * (0.4 + s));
-      _v8.x += (Math.random() - 0.5) * 3; _v8.y += (Math.random() - 0.5) * 3; _v8.z += (Math.random() - 0.5) * 3;
-      this.vfx.spawnParticle(_v7, _v8, 0.25, 0.9 + Math.random() * 0.8, 0.28 + Math.random() * 0.22, 0xffffff, 0x66ddff, 0x0a1c24, 0.1);
+      _v7.x += (this.vfx.rnd() - 0.5) * 0.5; _v7.y += (this.vfx.rnd() - 0.5) * 0.5; _v7.z += (this.vfx.rnd() - 0.5) * 0.5;
+      _v8.copy(_v6).multiplyScalar(5 + this.vfx.rnd() * 9 * (0.4 + s));
+      _v8.x += (this.vfx.rnd() - 0.5) * 3; _v8.y += (this.vfx.rnd() - 0.5) * 3; _v8.z += (this.vfx.rnd() - 0.5) * 3;
+      this.vfx.spawnParticle(_v7, _v8, 0.25, 0.9 + this.vfx.rnd() * 0.8, 0.28 + this.vfx.rnd() * 0.22, 0xffffff, 0x66ddff, 0x0a1c24, 0.1);
     }
   },
 
@@ -373,10 +379,10 @@ export const flightMethods = {
   // Touchdown / lift-off dust: a ring of grey puffs blown out along the floor
   dustFX(x, y, z, n, power) {
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2, r = 0.4 + Math.random() * 0.5;
+      const a = this.vfx.rnd() * Math.PI * 2, r = 0.4 + this.vfx.rnd() * 0.5;
       _v7.set(x + Math.cos(a) * r, y + 0.12, z + Math.sin(a) * r);
-      _v8.set(Math.cos(a) * (2.4 + Math.random() * 2.6) * power, 0.5 + Math.random() * 0.9, Math.sin(a) * (2.4 + Math.random() * 2.6) * power);
-      this.vfx.spawnParticle(_v7, _v8, 0.3, 1.2 + Math.random() * 0.9, 0.55 + Math.random() * 0.4, 0xa8aca0, 0x6c7068, 0x1c201c, 0.25);
+      _v8.set(Math.cos(a) * (2.4 + this.vfx.rnd() * 2.6) * power, 0.5 + this.vfx.rnd() * 0.9, Math.sin(a) * (2.4 + this.vfx.rnd() * 2.6) * power);
+      this.vfx.spawnParticle(_v7, _v8, 0.3, 1.2 + this.vfx.rnd() * 0.9, 0.55 + this.vfx.rnd() * 0.4, 0xa8aca0, 0x6c7068, 0x1c201c, 0.25);
     }
   },
 
@@ -443,7 +449,7 @@ export const flightMethods = {
         m.fuelOut += dt;
         if (m.vel.length() < GLIDE.deadSpeed && m.drop <= 0) {
           m.deadT = (m.deadT || 0) + dt;
-          if (m.deadT > GLIDE.deadTime) { this.detonateMissile(m.pos.clone(), 'DEAD STOP — WARHEAD SELF-DESTRUCT'); return; }
+          if (m.deadT > GLIDE.deadTime) { this.detonateMissile(_det.copy(m.pos), 'DEAD STOP — WARHEAD SELF-DESTRUCT'); return; }
         } else m.deadT = 0;
       } else if (m.fuelOut >= 0) { m.fuelOut = -1; m.deadT = 0; if (m.drop <= 0) this.pushFeed('FUEL RESTORED — ENGINE RESTART', 'cyan'); }
     }
@@ -470,14 +476,15 @@ export const flightMethods = {
 
     // ECM Jamming Field Check
     m.inECM = false;
-    for (const ez of this.ecmZones) {
+    for (let iEz = 0, aEz = this.ecmZones; iEz < aEz.length; iEz++) {
+      const ez = aEz[iEz];
       if (m.pos.distanceTo(ez.pos) < ez.radius) {
         m.inECM = true;
         break;
       }
     }
     m.signal = m.inECM ? Math.max(22, m.signal - dt * 65) : Math.min(100, m.signal + dt * 45);
-    this.cStyle(this.el.ecmOverlay, 'opacity', m.inECM ? (0.45 + Math.random() * 0.35).toFixed(2) : '0');
+    this.cStyle(this.el.ecmOverlay, 'opacity', m.inECM ? (0.45 + hash01(this.gameClock * 60) * 0.35).toFixed(2) : '0');
     this.cStyle(this.el.ecmBanner, 'display', m.inECM ? 'block' : 'none');
 
     // 2) Steering Inputs (Keyboard + Gyroscope + Virtual Analog Stick + Pointer-Lock/Drag Mouse)
@@ -568,7 +575,8 @@ export const flightMethods = {
 
     if (this.cfg.homing && !this.homingLocked) {
       let nearest = null, bestD = 1e9;
-      for (const t of this.targets) {
+      for (let iT = 0, aT = this.targets; iT < aT.length; iT++) {
+        const t = aT[iT];
         if (!t.active) continue;
         const d = t.pos.distanceTo(m.pos);
         if (d < bestD) { bestD = d; nearest = t; }
@@ -586,8 +594,8 @@ export const flightMethods = {
     }
 
     if (m.inECM) {
-      yawInput += (Math.random() - 0.5) * 0.42;
-      pitchInput += (Math.random() - 0.5) * 0.32;
+      yawInput += (this.simRng() - 0.5) * 0.42;
+      pitchInput += (this.simRng() - 0.5) * 0.32;
     }
 
     if (m.drop > 0 || m.flipping) { yawInput = 0; pitchInput = 0; mouseYaw = 0; mousePitch = 0; }
@@ -798,21 +806,21 @@ export const flightMethods = {
           // (nose up = next floor up, nose down = next floor down, level = stop at this floor)
           _v3.x = m.pos.x + m.vel.x * subDt * 0.25;
           _v3.z = m.pos.z + m.vel.z * subDt * 0.25;
-          const stop = (f) => f * WALL_H + 2.8;
           if (!m.inLift) {
             m.inLift = true;
             m.liftF = this.floorOfY(m.pos.y);
             this.pushFeed('LIFT — NOSE UP / DOWN TO CHANGE FLOOR, LEVEL TO STOP', 'cyan');
           }
-          const at = Math.abs(m.pos.y - stop(m.liftF)) < 0.3;
+          const at = Math.abs(m.pos.y - liftStopY(m.liftF)) < 0.3;
           if (at && m.pitch > 0.2 && m.liftF < this.nFloors - 1) { m.liftF++; this.pushFeed(`LIFT ▲ FLOOR ${m.liftF + 1}`, 'cyan'); }
           else if (at && m.pitch < -0.2 && m.liftF > 0) { m.liftF--; this.pushFeed(`LIFT ▼ FLOOR ${m.liftF + 1}`, 'cyan'); }
-          const ty = stop(m.liftF), dy = ty - m.pos.y, mv = LIFT_SPEED * subDt;
+          const ty = liftStopY(m.liftF), dy = ty - m.pos.y, mv = LIFT_SPEED * subDt;
           _v3.y = m.pos.y + (Math.abs(dy) < mv ? dy : Math.sign(dy) * mv);
         } else m.inLift = false;
       }
 
-      for (const t of this.targets) {
+      for (let iT = 0, aT = this.targets; iT < aT.length; iT++) {
+        const t = aT[iT];
         if (!t.active) continue;
         const tDist = _v3.distanceTo(t.pos);
         if (tDist < t.radius + MISSILE_RADIUS) {
@@ -831,7 +839,8 @@ export const flightMethods = {
       }
 
       if (!this.cfg.godMode) {
-        for (const s of this.sentries) {
+        for (let iS = 0, aS = this.sentries; iS < aS.length; iS++) {
+          const s = aS[iS];
           if (!s.active) continue;
           const dx = _v3.x - s.pos.x;
           const dz = _v3.z - s.pos.z;
@@ -849,7 +858,8 @@ export const flightMethods = {
           }
         }
 
-        for (const b of this.barrels) {
+        for (let iB = 0, aB = this.barrels; iB < aB.length; iB++) {
+          const b = aB[iB];
           if (!b.active) continue;
           if (_v3.distanceTo(b.pos) < 1.05 + MISSILE_RADIUS) {
             m.pos.copy(_v3);
@@ -858,7 +868,8 @@ export const flightMethods = {
           }
         }
 
-        for (const g of this.grates) {
+        for (let iG = 0, aG = this.grates; iG < aG.length; iG++) {
+          const g = aG[iG];
           if (!g.active) continue;
           if (Math.abs(_v3.x - g.pos.x) < g.halfX + MISSILE_RADIUS &&
               Math.abs(_v3.y - g.pos.y) < g.halfY + MISSILE_RADIUS &&
@@ -910,7 +921,8 @@ export const flightMethods = {
           }
         }
 
-        for (const tb of this.turbines) {
+        for (let iTb = 0, aTb = this.turbines; iTb < aTb.length; iTb++) {
+          const tb = aTb[iTb];
           if (Math.abs(_v3.z - tb.pos.z) >= 0.55) continue;
           const tdx = _v3.x - tb.pos.x;
           const tdy = _v3.y - tb.pos.y;
@@ -926,14 +938,16 @@ export const flightMethods = {
           }
         }
 
-        for (const bh of this.bulkheads) {
+        for (let iBh = 0, aBh = this.bulkheads; iBh < aBh.length; iBh++) {
+          const bh = aBh[iBh];
           if (_v3.y < WALL_H && Math.abs(_v3.x - bh.x) < bh.halfX + MISSILE_RADIUS && Math.abs(_v3.z - bh.z) < bh.halfZ + MISSILE_RADIUS) {
             this.detonateMissile(_v3, 'IMPACT: ARMORED BULKHEAD');
             return;
           }
         }
 
-        for (const tu of this.turrets) {
+        for (let iTu = 0, aTu = this.turrets; iTu < aTu.length; iTu++) {
+          const tu = aTu[iTu];
           if (!tu.active) continue;
           const tuD = _v3.distanceTo(tu.pos);
           if (tuD < 1.1) {
@@ -987,7 +1001,7 @@ export const flightMethods = {
                 this.dustFX(m.pos.x, gY, m.pos.z, 12, 0.7 + m.landImpact);
                 this.audio.playBump(0.5 + 0.4 * m.landImpact);
                 m.landY = gY; m.landT = 0; m.takeoffT = -1;
-                m.landRoll = (Math.random() < 0.5 ? -1 : 1) * LAND_LEAN;
+                m.landRoll = (this.simRng() < 0.5 ? -1 : 1) * LAND_LEAN;
                 this.cameraTrauma = Math.min(1.0, this.cameraTrauma + 0.22 * m.landImpact);
                 this.audio.playScrape();
                 this.vibrate(25);
@@ -1050,8 +1064,8 @@ export const flightMethods = {
             if (flatLen > 0.01) m.yaw = Math.atan2(-m.vel.x, -m.vel.z);
             m.pitch = Math.max(-1.0, Math.min(1.0, Math.atan2(m.vel.y, Math.max(0.01, flatLen))));
             m.hull = Math.max(0, m.hull - 22 * this.hullDmgMult());
-            m.roll += (Math.random() < 0.5 ? -1 : 1) * (0.7 + Math.random() * 0.5);      // scrape: the hull is knocked into a roll
-            m.kickP = (m.kickP || 0) + (Math.random() - 0.5) * 0.12;
+            m.roll += (this.simRng() < 0.5 ? -1 : 1) * (0.7 + this.simRng() * 0.5);      // scrape: the hull is knocked into a roll
+            m.kickP = (m.kickP || 0) + (this.simRng() - 0.5) * 0.12;
             this.cameraTrauma = Math.min(1.0, this.cameraTrauma + 0.28);
             this.addShake(0.5);
             this.audio.playScrape();
@@ -1266,8 +1280,8 @@ export const flightMethods = {
     const m = this.missile;
     t = Math.max(0, Math.min(1, t));
     if (t > CRUISE_THROTTLE && m.boostDepleted && !this.cfg.infBoost) {
-      const now = performance.now();
-      if (now - (this._lockMsgT || 0) > 2000) {
+      const now = this.gameClock;                                 // the game clock (restarts each sector), never the wall clock
+      if (this._lockMsgT === undefined || now < this._lockMsgT || now - this._lockMsgT > 2) {
         this._lockMsgT = now;
         this.pushFeed('BOOST RECHARGING — SPEED CAPPED AT CRUISE', 'red');
       }
@@ -1285,7 +1299,7 @@ export const flightMethods = {
 
   vibrate(ms = 14) {
     if (this.hapticsEnabled && navigator.vibrate) {
-      try { navigator.vibrate(ms); } catch (_) {}
+      try { navigator.vibrate(ms); } catch {}
     }
   },
 };
