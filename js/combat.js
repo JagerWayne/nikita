@@ -545,7 +545,7 @@ export const combatMethods = {
      MISSILE 3-SPEED CONTROLLER, 15-DEGREE AUTO-SEEKER & LOCK SYSTEM
      ------------------------------------------------------------------------ */
   // Contacts inside lockRange and the seeker cone with a clear, direct 3D line of sight can be acquired. Sentries and CIWS turrets also
-  // need their heat signature revealed by thermal first (contactRevealed). snapDeg > 0: only the inner boresight cone, most threatening
+  // need their heat signature revealed by thermal first (contactRevealed); so do primary targets. snapDeg > 0: only the inner boresight cone, most threatening
   // first (LOCK TGT, gun bursts).
   findBestEnemyTarget(snapDeg = 0) {
     const m = this.missile;
@@ -557,7 +557,7 @@ export const combatMethods = {
 
     for (let i = 0; i < this.targets.length; i++) {
       const t = this.targets[i];
-      if (t.active) this._considerTarget('TARGET', t, t.pos.x, t.pos.y, t.pos.z, 0, m);
+      if (t.active && t.mesh.userData._tv) this._considerTarget('TARGET', t, t.pos.x, t.pos.y, t.pos.z, 0, m);
     }
     for (let i = 0; i < this.sentries.length; i++) {
       const s = this.sentries[i];
@@ -576,10 +576,11 @@ export const combatMethods = {
     return this._bestCand.ref ? this._bestCand : null;
   },
 
-  // A sentry or turret is only a valid HUD / seeker contact while thermal shows its heat signature; other contacts always are.
+  // A sentry, turret or primary target is only a valid HUD / seeker contact while thermal shows its heat signature (laser boxes are
+  // locked once seen).
   contactRevealed(type, ref) {
     if (type === 'SENTRY') return !!ref.thermalVis;
-    if (type === 'CIWS') return !!(ref.mesh && ref.mesh.userData._tv);
+    if (type === 'CIWS' || type === 'TARGET') return !!(ref.mesh && ref.mesh.userData._tv);
     return true;
   },
 

@@ -146,11 +146,15 @@ export const hudMethods = {
     for (const t of this.targets) {
       if (!t.active) continue;
       if (this.lockedEnemy && this.lockedEnemy.ref === t) continue;
-      const inLOS = m.active && this.los3(m.pos.x, m.pos.y, m.pos.z, t.pos.x, t.pos.y, t.pos.z);
+      // a primary target is only marked on screen once thermal shows its heat signature; until then the HUD gives just a
+      // direction hint at the screen edge (off screen / behind), never a marker or bracket on the target itself
+      const revealed = Boolean(t.mesh.userData._tv);
+      const inLOS = revealed && m.active && this.los3(m.pos.x, m.pos.y, m.pos.z, t.pos.x, t.pos.y, t.pos.z);
       _v1.copy(t.pos).project(this.camera);
       const behind = _v1.z > 1;
       let sx = (_v1.x * 0.5 + 0.5) * w;
       let sy = (-_v1.y * 0.5 + 0.5) * h;
+      if (!revealed && !behind && sx >= 28 && sx <= w - 28 && sy >= 56 && sy <= h - 28) continue;
       if (behind) { sx = w - sx; sy = h - 32; }
       sx = Math.max(28, Math.min(w - 28, sx));
       sy = Math.max(56, Math.min(h - 28, sy));
